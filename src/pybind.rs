@@ -629,7 +629,8 @@ fn fields_sweep(
                         }
                     }
                 }
-                Some(buf)
+                // non-finite fields are a failed point, as in solve()
+                buf.iter().all(|v| v.is_finite()).then_some(buf)
             })
             .collect()
     });
@@ -1836,13 +1837,13 @@ pub fn mueller_from_diff_stack_product_py(
         out.par_chunks_mut(16).enumerate().for_each(|(row, o)| {
             let mut acc = [[0.0_f64; 4]; 4];
             let mut have = false;
-            for s in (0..n_slices).rev() {
+            for s in 0..n_slices {
                 let idx = s * n + row;
                 let m = crate::polarizance::mueller_from_diff(
                     &bs[idx], &ds[idx], ab[idx], ts[idx],
                 );
                 if have {
-                    // acc = m · acc  (slice s sits to the LEFT of later slices)
+                    // acc = m_s · acc: later slices multiply from the LEFT
                     let mut nx = [[0.0_f64; 4]; 4];
                     for i in 0..4 {
                         for j in 0..4 {

@@ -5,8 +5,7 @@ Berreman/Müller solver validated against this crate's `smatrix` engine
 (codes 0–4 agree at 2.2e-14 on identical stacks). These findings come from
 that validation work. Offered upstream in good faith; severity is judged by
 physics impact, not by code quality (the codebase is, notably, honest about
-F1 in its own docstrings — the dispute is about the model, and the fix is
-half a line).
+F1 in its own docstrings). **F1 has since been withdrawn: the error was ours.**
 
 - **Scope:** `navette` 0.7.0 from crates.io (source audit) + the PyPI wheel
   0.7.0 (live probing). Re-audited against 0.7.7 (2026-09-18): crate source
@@ -27,56 +26,24 @@ half a line).
 
 ---
 
-## F1 — Type-5 transmission factor has the wrong sign (model dispute, evidenced)
+## F1 — WITHDRAWN (2026-12-25): upstream's type-5 transmission factor is right
 
-**Location:** `optics_core.rs:244-245` (docstring), `:305-313` (`nevot_croce_factors`),
-applied at `coherent_block.rs:123-124`, `:329-331`, `solver.rs:2487-2488`;
-model stance documented in wheel `structure/types.py:42-80`.
+**Do not file this upstream.** F1 claimed that `ga = exp(+((kz1−kz2)·σ)²/2)`
+has the wrong sign. It does not:
 
-The code returns `(f, ga)` with `ga = exp(+((kz1−kz2)·σ)²/2)` and applies
-`(r12·f, r21·f, t12·ga, t21·ga)`. Upstream's stated rationale (quoted from
-`types.py`): *"transmission is enhanced … so that R_spec + T_spec = 1 to
-first order in sigma²"* under a "laterally-uniform index grading" picture.
+- Averaging the interface transfer matrix over Gaussian heights multiplies its
+  element `1/t` by `exp(−(Δkz)²σ²/2)`, so `t` itself is multiplied by the
+  reciprocal, `exp(+(Δkz)²σ²/2)`. The reflection factor follows from the same
+  average as `exp(−2·kz1·kz2·σ²)`.
+- Published forms agree: Esashi et al., *OSA Continuum* **4**, 1497 (2021),
+  Eq. (1), as quoted in the refloxide theory notes; Sajti & Deák,
+  arXiv:2603.06074, Eqs. (61)–(70), for the averaged-matrix derivation.
+- F1's decaying factor loses energy at first order in σ² (2.3 % at σ = 10 nm on
+  a 1.0/2.0 interface). It is the Debye–Waller factor of types 1–4.
 
-Why we dispute it:
-
-1. **It contradicts Névot–Croce theory**, the model the code is named after.
-   The textbook NC result (Névot & Croce, *Rev. Phys. Appl.* **15**, 761
-   (1980)) damps transmission by `exp(−(Δkz)²σ²/2)` — roughness *decorrelates*
-   the transmitted beam; it cannot enhance it. There is no grading picture in
-   NC: the interface is rough, and the missing energy is diffuse scatter
-   (Sinha–Sirota–Garoff–Stanley, *Phys. Rev. B* **38**, 2297 (1988)).
-2. **It contradicts the crate's own types-1–4 arm.** Two lines below the NC
-   branch, `coherent_block.rs:130` damps transmission with
-   `w_function_inner((kz1−kz2)·σ, rtype)` — the decaying form — for every
-   other model. Type 5 is the only arm that enhances transmission, so the
-   inconsistency is internal, not just theoretical.
-3. **First-order cancellation does not make it physical.** Upstream's own
-   docs concede the direction is wrong (*"real roughness scatters energy out
-   of the specular beam, so the physically correct result is R+T slightly
-   below 1. R+T > 1 has no [physical reading]"*) and quote unphysical output
-   (T = 1.0768, R+T up to 49.4 in `optics_core.rs` docs). A model whose error
-   term has the wrong sign and grows without bound is not fixed by a validity
-   budget — the budget concedes the usable domain excludes routine optical
-   coatings (their table: 1% budget at σ ≈ 6.5 nm for Δn = 1.35 @ 550 nm).
-4. **Independent evidence:** our solver implements the decaying NC factor and
-   measures R+T ≤ 1 at *all* σ × angles × codes including absorbing media
-   (`tests/test_roughness_energy.py`), while diverging from the wheel's type-5
-   transmission by min |ΔT| = 1.75e-2 on a standard two-film fixture
-   (`tests/test_roughness.py` fork-guard). At Rust level we pin the exact
-   relation `ga_upstream · ga_theory == 1` (`tests/navette_parity.rs`).
-
-**Suggested fix (one line):** negate the exponent —
-`ga = (-(d*d) * 0.5).exp()` — making type 5 consistent with NC theory *and*
-with the crate's own types-1–4 transmission arm. Fallback if the grading
-picture must stay: gate type 5 with a warning when the injected energy
-`((kz1−kz2)·σ)²/2` exceeds the caller's budget instead of documenting the
-unphysical regime only. Either way, the `types.py` "constructed to conserve
-specular energy" claim should go — first-order cancellation is not
-conservation.
-
-**Severity: medium-high.** Silent energy creation (T > 1, A < 0, unclamped)
-in a default-facing roughness model, reachable at ordinary optical contrast.
+What remains true, and upstream documents it: the model creates energy at large
+σ or index contrast. This solver now uses the same factor and warns.
+Re-checked against 0.13.0: `nevot_croce_factors` is unchanged.
 
 ---
 
@@ -100,74 +67,11 @@ validators (like us).
 
 ---
 
-## F3 — RESOLVED: the lossy type-5 reflection residual is the F1 fork seen
-## through reverberation (2026-09-18)
+## F3 — CLOSED: the lossy type-5 reflection residual
 
-**Mechanism identified and proven. The residual is not an upstream defect
-and not a wheel/source drift — it is the expected consequence of our F1 fix
-observed through the film's internal reverberation.**
-
-Against any wheel (0.7.0 AND 0.7.7: both give 1.41e-8 on the standard
-fixture at wl = 550 nm; a locally built 0.5.0-source engine gives 1.28e-7),
-type-5 *reflection* on a lossy fixture (400 nm film, n = 2+1.5j) differs at
-~1e-8, scaling exactly as σ².
-
-**Why the original ruling-out was wrong:** the review dismissed
-reverberation feedback with "round-trip residue ~1e-12 in power ⇒
-ga-mediated feedback ~1e-16". That squares the fork twice. The fork enters
-R *linearly* through the amplitude cross-term of the coherent sum:
-the second-bounce amplitude is t21·t12·r₂·φ² ~ 1.4e-3 (power ~2e-6, NOT
-1e-12 — the 1e-12 figure included both r-factors squared), its ga-vs-f
-difference is (f−ga) ~ σ²·O(k²) ~ 5% at σ = 8 nm, and the cross-term with
-the main reflected beam 2·Re(r₁·f·conj(δ₂-bounce)) lands at ~1e-8. Exactly
-the observed magnitude and the exact σ² law.
-
-**Evidence chain (all measured 2026-09-18):**
-
-1. **Probe A (crate source, 0.7.7):** `tests/navette_parity.rs` re-run
-   against crates.io navette 0.7.7 (Cargo.lock bumped): the published
-   crate's `nevot_croce_factors`/`w_function_inner` still match our formula
-   at the pinned 1e-15 on lossy kz. The 0.5.0→0.7.7 source diff shows the
-   NC factors bit-identical (0.7.7 centralizes them into `optics_core`
-   after the R1.1 desync fix; `forward_branch` is the old inline cos rule,
-   asserted bit-identical by the crate's own test).
-2. **Bare-interface probe:** the wheel's effective f on the lossy interface
-   (two-layer stack, one dressed interface) reproduces |r·f|² to 1.7e-16 —
-   identical on the 0.7.7 wheel and a 0.5.0-source build. The NC factor in
-   the wheel is exact.
-3. **Asymmetry probe:** dressing ONLY the exit interface agrees **exactly**
-   (dR = 0.0, both polarizations, both angles) — a semi-infinite exit has no
-   reverberation, so the fork cannot leak back. Dressing only the FRONT
-   interface carries the full σ² residual (6.28e-8 at 0°, 400 nm film).
-4. **FP-model magnitude:** a two-interface numpy Fabry–Pérot with (f, ga)-t
-   vs (f, f) transmission dressing gives 1.35e-7 at the front-only fixture —
-   the same order as the engines (the 2× gap is the admittance-normalization
-   convention in the model, not the mechanism).
-5. **Knockout — the reverberation kill:** scaling the film thickness,
-   the engine residual collapses 6.284e-8 (400 nm) → 5.153e-13 (800 nm) →
-   **0.0 exactly** (1600 nm), i.e. exponentially with e^{−4·Im β} — the
-   reverberation channel. At the module's wl = 550 nm the pin measures
-   2.55e-9 → 1.63e-14 → 0.0 (the absolute value is phase-dependent; the
-   exponential envelope is what is pinned).
-
-**Resolution:** expected divergence given the documented F1 fork. Our
-transmission block keeps the energy-conserving ga (the Phase-8 fix);
-upstream applies f to transmission as well (the F1 energy bug); any
-internally reverberating structure mixes the two back into R at O(σ²).
-The σ²-law constant (5.0e-11/nm² at the review's fixture, σ5-scaled with
-σ6 fixed) is the fork-through-reverberation signature and is now pinned as
-a regression gate (`tests/test_roughness.py` `_f3_thickness_pin`): the
-residual must collapse with film thickness (400 nm ≤ 1e-7, 800 nm ≤ 1e-11,
-1600 nm == 0.0). A wheel that starts matching us at 400 nm would mean the
-fork closed (F1 adopted upstream or restored here) — the thickness pin and
-the transmission fork-guard together make that loud.
-
-**Upstream ask, revised:** no longer needed for F3 (the wheel is vindicated
-and the fork is a documented model dispute under F1). The one re-export
-(`nevot_croce_factors` in `navette._smatrix`) remains a nice-to-have for
-downstream validators, not a defect.
-
-**Severity: closed (informational).**
+Caused by our own F1 "fix": the wrong transmission factor leaked into R through
+reverberation in the film. With F1 withdrawn, R and T agree with upstream to
+1.7e-15 on lossy films (`tests/test_roughness.py`). See `F3_RESOLUTION.md`.
 
 ---
 
@@ -222,3 +126,7 @@ in libraries are never correct handling of user error.
 - Our pins: `tests/navette_parity.rs` (crate-level, `navette = "0.7"`
   dev-dependency), `tests/test_roughness.py` (wheel-level, codes 0–4 at
   2.2e-14 + code-5 split arms), `tests/test_roughness_energy.py` (R+T ≤ 1).
+- 2026-12-25: **F1 WITHDRAWN**, F3 closed with it. Our transmission sign was
+  wrong, not upstream's. Audited 0.13.0: Névot–Croce factors and codes 0–4
+  unchanged. New there: `roughness_cap` (default 2.0) limits σ to half the
+  adjacent film thickness, which this solver does not do.

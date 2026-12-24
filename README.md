@@ -257,18 +257,24 @@ codes**:
 | 2    | two-delta                    |
 | 3    | Lorentzian / exponential     |
 | 4    | Gaussian (Debye–Waller)      |
-| 5    | Névot–Croce: `exp(−2·ka·kb·σ²)` on reflection, `exp(−(Δkz)²σ²/2)` (= Gaussian W₄) on transmission (deliberate fix, see below) |
+| 5    | Névot–Croce: `r·exp(−2·ka·kb·σ²)`, `t·exp(+(Δkz)²σ²/2)`, as in navette 0.7.7 and 0.13 |
 
 **Route 1 — specular attenuation (Névot–Croce / W dressing).** A direct
-generalization of the smatrix dressing to anisotropic partial waves: each
-element of the interface scattering matrix coupling modes with z-wavevectors
+generalization of the smatrix dressing to anisotropic partial waves. For
+types 1–4 each element of the interface scattering matrix coupling modes with z-wavevectors
 `kz = k₀·q` is multiplied by the height-distribution form factor evaluated at
 the wavevector transfer. In the isotropic limit the forward/backward modes are
 degenerate, the factor is constant within each reflection/transmission block,
 and it reduces **exactly** to the smatrix scalar dressing (`r₁₂·W(2kz₁σ)`,
-`r₂₁·W(2kz₂σ)`, `t·W((kz₁−kz₂)σ)`; type 5 → `exp(−2kz₁kz₂σ²)` on reflection).
-On **transmission** type 5 uses the Gaussian transfer factor instead (see the
-second intentional deviation below). Roughness is a
+`r₂₁·W(2kz₂σ)`, `t·W((kz₁−kz₂)σ)`).
+
+**Type 5** instead averages the interface *transfer* matrix over a Gaussian
+height distribution, mode by mode
+([Sajti & Deák, arXiv:2603.06074](https://arxiv.org/abs/2603.06074), Eq. 62).
+For isotropic media this is exactly upstream's Névot–Croce pair of factors.
+The transmission factor grows with σ, so R + T exceeds 1 outside the model's
+validity range (keep σ below roughly 0.016·λ/Δn for a 1 % error); `solve()`
+warns when that happens. Roughness is a
 property of an interface; `roughness=(type, σ_nm)` on a `Layer` dresses the
 interface at its **front**, and `exit_roughness` dresses the final interface.
 Route 1 is a coherent/specular model and is **scattering-method only**.
@@ -286,15 +292,16 @@ stack = bl.BerremanStack(
 Codes are also exposed as `bl.ROUGH_NONE`, `…_UNIFORM`, `…_TWODELTA`,
 `…_LORENTZIAN`, `…_GAUSSIAN`, `…_NEVOT_CROCE` (0–5).
 
-> **Route-1 anisotropic factors are an ansatz.** No external
-> anisotropic-roughness reference exists (neither Berreman4x4 nor pyllama
-> implements roughness), so the per-mode generalization is validated only in
-> (a) the isotropic limit — exact reduction to smatrix for codes 0–4 and to
-> the *corrected* smatrix semantics for code 5 — and (b) the σ→0 limit —
-> exact reduction to smooth for all codes. Reflection uses the NC cross
-> factor per mode pair; transmission uses the Gaussian transfer factor of the
-> mode-pair wavevector transfer. Treat large-σ anisotropic predictions as
-> model-dependent and cross-check against Route 2 (graded sublayers, G13e).
+> **Anisotropic limits of Route 1.** Codes 0–5 reduce exactly to smatrix for
+> isotropic media, and all codes reduce to the smooth result as σ→0. For
+> anisotropic media the per-mode factors of types 1–4 are an ansatz with no
+> external reference; type 5 follows the published derivation above. Treat
+> large-σ results as model-dependent and cross-check against Route 2 (graded
+> sublayers, G13e).
+
+> **Difference from navette ≥ 0.12:** upstream caps σ at half the thickness of
+> the adjacent films by default (`roughness_cap=2.0`). This solver uses σ as
+> given, so results differ for films thinner than 2σ.
 
 **Route 2 — graded effective-medium sublayers.** Replaces a rough interface by
 thin homogeneous sublayers whose permittivity **tensor** interpolates between
@@ -352,7 +359,7 @@ out = bl.BerremanStack([lyr], wavelengths, angles).solve()
 * Isotropic layers are routed through the analytic half-space basis to avoid the
   degenerate-eigenvector instability a numerical eig would hit there.
 
-## One intentional deviation from the literal source
+## Intentional deviations from the literal source
 
 `full_berreman.py` writes
 
@@ -370,18 +377,12 @@ which reproduces the simple matrix exactly in that limit (verified to 1e-16) and
 matches the corrected reference for genuine gyrotropic cases (worst error
 1.7e-15); see the comment in `src/berreman.rs`.
 
-Second, **type-5 (Névot–Croce) transmission**. The old upstream code applied
-the reflection factor `f = exp(−2·kz₁·kz₂·σ²)` to transmission as well
-(upstream `docs/code_review.md` §3.2: R+T = 0.925 at a single interface with
-σ = 10 nm). Release 0.7.0 instead uses a *growing* transmission factor
-`ga = exp(+((kz₁−kz₂)·σ)²/2)` — a deliberate perturbative R+T=1 model with a
-tight validity budget (their docs: unphysical past σ ≈ 0.0159·λ/Δn, R+T up
-to 49.4). This port uses the textbook decaying Gaussian transfer factor
-`ga = exp(−(kz₁−kz₂)²σ²/2)` on transmission; reflection (`f`) is formula-
-identical to upstream (proven at 1e-15 in `tests/navette_parity.rs`). The two
-re-converge as σ→0. Pinned by the code-5 fork-guard in `test_roughness.py`
-(transmission diverges by design) and the energy gate
-`test_roughness_energy.py`.
+The same file has three wrong indices, also corrected here: `a3` and `a7`
+multiply `Hₓ`, so their first terms need `mu[2,0]` and `rho[2,0]` (the source
+has `mu[2,1]`, `rho[2,1]`), and row 1 is `Dₓ`, which couples to `H_z` through
+`rho[0,2]` (the source has `rhop[0,2]`). They matter for tilted anisotropic
+chiral or magneto-electric layers. `tests/test_review_regressions.py` checks
+the result against Maxwell's equations.
 
 ## Validation
 
@@ -393,11 +394,16 @@ re-converge as σ→0. Pinned by the code-5 fork-guard in `test_roughness.py`
 * `test_full.py`: full magneto-optic path — exact reduction to the simple path,
   and a gyrotropic case vs the corrected reference at **1.7e-15**.
 * `test_roughness.py`: Route-1 roughness vs the `smatrix` engine on an identical
-  isotropic stack — codes 0–4 × four angles, R and T (s and p), worst
-  **2.3e-14**; code 5 reflection matches on a reverberation-decoupled
-  absorbing fixture while transmission diverges by design (fork-guard, see above).
+  isotropic stack — codes 0–5 × four angles, R and T (s and p), worst
+  **2.2e-14**, plus code 5 on a lossy film (**1.7e-15**). Needs navette 0.7 or later.
 * `test_roughness_energy.py` (G13a): specular energy conservation, all codes ×
-  sigmas × angles on lossless stacks (R+T ≤ 1) plus an absorbing code-5 arm.
+  sigmas × angles on lossless stacks (R+T ≤ 1 for codes 0–4; |R+T−1| < 0.5 %
+  for code 5 at σ ≤ 2 nm) plus an absorbing arm.
+* `test_review_regressions.py`: slice order, full matrix, Névot–Croce and other
+  review findings, each against an independent calculation.
+* `test_berremueller_oracle.py`: random dielectric stacks against
+  [BerreMueller](https://github.com/andrewsalij/BerreMueller) (Jones, R, T,
+  circular, Mueller; all three methods). Set `BERREMUELLER_DIR` to its `src`.
 * `test_graded.py` (G13b–e): Route-2 σ=0 identity (exact), SM≡TM agreement,
   sublayer convergence (monotone), and Route-1 vs Route-2 cross-check.
   Route 1 reduces to smooth exactly at σ=0 on anisotropic layers.

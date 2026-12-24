@@ -3053,6 +3053,11 @@ after P8 (independent); 10b needs the P7 twist helper.)
 
 ## Phase 8 — Roughness correctness (type-5 fix, Route-2 coverage, validation)
 
+> **Superseded for type 5 (2026-12-25).** The §8.3 transmission factor
+> `exp(−(Δkz)²σ²/2)` was wrong. Type 5 now averages the interface transfer
+> matrix, which gives upstream's `exp(+(Δkz)²σ²/2)`; the §8.6 fork-guard is
+> replaced by full parity. See `CODE_REVIEW.md` section 11.
+
 ### 8.0 Priority: do this FIRST
 
 Unlike Phases 1–7 (new features), this phase fixes a **confirmed physics bug**

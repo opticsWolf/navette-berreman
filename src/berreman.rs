@@ -64,9 +64,38 @@ pub fn berreman_simple(eps: &Tensor3, kx: f64) -> Mat4 {
     d
 }
 
+/// Weights a1..a8 that eliminate the longitudinal fields of a full-tensor
+/// layer (D = eps·E + rho·H, B = rhop·E + mu·H, Dz = −kx·Hy, Bz = kx·Ey):
+///   Ez = a1·Ex + a2·Ey + a4·Hy + a3·Hx
+///   Hz = a5·Ex + a6·Ey + a8·Hy + a7·Hx
+/// Returned 0-based, so `a[0]` is a1.
+///
+/// Two errors of the reference `full_berreman.py` are corrected here:
+///   * it evaluates numerator / (1/det), i.e. multiplies by the determinant;
+///   * a3 and a7 multiply Hx, so their first terms need column 0 (mu20,
+///     rho20). The reference uses column 1 (mu21, rho21).
+#[inline]
+fn longitudinal_weights(e: &Tensor3, r: &Tensor3, rp: &Tensor3, m: &Tensor3, kx: C) -> [C; 8] {
+    let det = e[2][2] * m[2][2] - r[2][2] * rp[2][2];
+    let dinv = det.recip();
+    [
+        (rp[2][0] * r[2][2] - e[2][0] * m[2][2]) * dinv,
+        ((rp[2][1] - kx) * r[2][2] - e[2][1] * m[2][2]) * dinv,
+        (m[2][0] * r[2][2] - r[2][0] * m[2][2]) * dinv,
+        (m[2][1] * r[2][2] - (r[2][1] + kx) * m[2][2]) * dinv,
+        (rp[2][2] * e[2][0] - e[2][2] * rp[2][0]) * dinv,
+        (rp[2][2] * e[2][1] - (rp[2][1] - kx) * e[2][2]) * dinv,
+        (rp[2][2] * r[2][0] - e[2][2] * m[2][0]) * dinv,
+        ((r[2][1] + kx) * rp[2][2] - e[2][2] * m[2][1]) * dinv,
+    ]
+}
+
 /// Full Berreman matrix with magneto-electric (ρ, ρ') and magnetic (μ) terms.
-/// Direct port of `full_berreman.calc_berreman_matrix`. Reduces to the simple
-/// form when μ = I and ρ = ρ' = 0.
+/// Follows `full_berreman.calc_berreman_matrix`, with its errors corrected
+/// (see `longitudinal_weights`; row 1 also needs rho02 where the reference
+/// has rhop02, because Dx couples to Hz through rho). Verified against a
+/// direct solve of Maxwell's equations in tests/test_review_regressions.py.
+/// Reduces to the simple form when μ = I and ρ = ρ' = 0.
 pub fn berreman_full(
     eps: &Tensor3,
     rho: &Tensor3,
@@ -79,27 +108,7 @@ pub fn berreman_full(
     let r = rho;
     let rp = rhop;
     let m = mu;
-
-    // NOTE on convention: the reference full_berreman.py writes
-    //     d = 1/(eps22·mu22 − rho22·rhop22);  a_i = numerator / d
-    // which evaluates to numerator·(eps22·mu22 − rho22·rhop22). That is a latent
-    // typo: with it the matrix does NOT reduce to the reduced ("simple") form
-    // when mu=I, rho=rhop=0, contradicting the file's own docstring and the
-    // cited Mazur / Azzam–Bashara derivation. The intended (and physically
-    // correct) operation is division by the determinant. We divide by `det`
-    // directly, which reproduces the simple matrix exactly in the reduction
-    // limit (verified to 1e-16).
-    let det = e[2][2] * m[2][2] - r[2][2] * rp[2][2];
-    let dinv = det.recip();
-
-    let a1 = (rp[2][0] * r[2][2] - e[2][0] * m[2][2]) * dinv;
-    let a2 = ((rp[2][1] - kx) * r[2][2] - e[2][1] * m[2][2]) * dinv;
-    let a3 = (m[2][1] * r[2][2] - r[2][0] * m[2][2]) * dinv;
-    let a4 = (m[2][1] * r[2][2] - (r[2][1] + kx) * m[2][2]) * dinv;
-    let a5 = (rp[2][2] * e[2][0] - e[2][2] * rp[2][0]) * dinv;
-    let a6 = (rp[2][2] * e[2][1] - (rp[2][1] - kx) * e[2][2]) * dinv;
-    let a7 = (rp[2][2] * r[2][1] - e[2][2] * m[2][0]) * dinv;
-    let a8 = ((r[2][1] + kx) * rp[2][2] - e[2][2] * m[2][1]) * dinv;
+    let [a1, a2, a3, a4, a5, a6, a7, a8] = longitudinal_weights(e, r, rp, m, kx);
 
     let mut b = [[czero(); 4]; 4];
     let rpk = rp[1][2] + kx;
@@ -108,10 +117,10 @@ pub fn berreman_full(
     b[0][2] = rp[1][1] + rpk * a2 + m[1][2] * a6;
     b[0][3] = -(m[1][0] + rpk * a3 + m[1][2] * a7);
 
-    b[1][0] = e[0][0] + e[0][2] * a1 + rp[0][2] * a5;
-    b[1][1] = r[0][1] + e[0][2] * a4 + rp[0][2] * a8;
-    b[1][2] = e[0][1] + e[0][2] * a2 + rp[0][2] * a6;
-    b[1][3] = -(r[0][0] + e[0][2] * a3 + rp[0][2] * a7);
+    b[1][0] = e[0][0] + e[0][2] * a1 + r[0][2] * a5;
+    b[1][1] = r[0][1] + e[0][2] * a4 + r[0][2] * a8;
+    b[1][2] = e[0][1] + e[0][2] * a2 + r[0][2] * a6;
+    b[1][3] = -(r[0][0] + e[0][2] * a3 + r[0][2] * a7);
 
     b[2][0] = -(rp[0][0] + rp[0][2] * a1 + m[0][2] * a5);
     b[2][1] = -(m[0][1] + rp[0][2] * a4 + m[0][2] * a8);
@@ -175,15 +184,7 @@ impl Wave {
     /// from_psi assumes the simple constitutive (Dz/Bz rows with no
     /// magnetoelectric terms); with (rho, rhop, mu) != (0, 0, I) the
     /// longitudinal components must be reconstructed from the eliminated
-    /// 2x2 system — equivalently, from the feedback weights visible in
-    /// berreman_full's b-matrix rows, e.g. b[1][0] = e00 + e02*a1 + rp02*a5
-    /// proves Ez carries a1*Ex and Hz carries a5*Ex. Columns of psi are
-    /// (Ex, Hy, Ey, -Hx), so with Hx = -col[3]:
-    ///   Ez = a1*Ex + a2*Ey + a4*Hy - a3*Hx
-    ///   Hz = a5*Ex + a6*Ey + a8*Hy - a7*Hx
-    /// (a1..a8 are Azzam-Bashara's p.344 weights, same expressions as in
-    /// berreman_full — duplicated, not shared, so the hot matrix builder
-    /// keeps its exact op order; the reduction test below pins equality.)
+    /// 2x2 system: `longitudinal_weights`, shared with berreman_full.
     /// P10 FINDING: from_psi's ez/hz are WRONG for full-tensor layers
     /// (caught by the Pasteur oblique-circularity probe: Ev/Eu off by 3e-4).
     /// Tangential (Ex, Ey, Hx, Hy) come straight from psi and were always
@@ -198,26 +199,14 @@ impl Wave {
         kx: f64,
     ) -> Wave {
         let kx = c(kx, 0.0);
-        let e = eps;
-        let r = rho;
-        let rp = rhop;
-        let m = mu;
         let ex = col[0];
         let hy = col[1];
         let ey = col[2];
         let hx = -col[3];
-        let det = e[2][2] * m[2][2] - r[2][2] * rp[2][2];
-        let dinv = det.recip();
-        let a1 = (rp[2][0] * r[2][2] - e[2][0] * m[2][2]) * dinv;
-        let a2 = ((rp[2][1] - kx) * r[2][2] - e[2][1] * m[2][2]) * dinv;
-        let a3 = (m[2][1] * r[2][2] - r[2][0] * m[2][2]) * dinv;
-        let a4 = (m[2][1] * r[2][2] - (r[2][1] + kx) * m[2][2]) * dinv;
-        let a5 = (rp[2][2] * e[2][0] - e[2][2] * rp[2][0]) * dinv;
-        let a6 = (rp[2][2] * e[2][1] - (rp[2][1] - kx) * e[2][2]) * dinv;
-        let a7 = (rp[2][2] * r[2][1] - e[2][2] * m[2][0]) * dinv;
-        let a8 = ((r[2][1] + kx) * rp[2][2] - e[2][2] * m[2][1]) * dinv;
-        let ez = a1 * ex + a2 * ey + a4 * hy - a3 * hx;
-        let hz = a5 * ex + a6 * ey + a8 * hy - a7 * hx;
+        let [a1, a2, a3, a4, a5, a6, a7, a8] =
+            longitudinal_weights(eps, rho, rhop, mu, kx);
+        let ez = a1 * ex + a2 * ey + a4 * hy + a3 * hx;
+        let hz = a5 * ex + a6 * ey + a8 * hy + a7 * hx;
         let sx = ey * hz - ez * hy;
         let sy = ez * hx - ex * hz;
         let sz = ex * hy - ey * hx;
@@ -232,6 +221,13 @@ impl Wave {
         } else {
             x.norm_sqr() / deno
         }
+    }
+
+    /// Time-averaged z-flux relative to the tangential field norm, in [−1, 1].
+    fn rel_flux_z(&self) -> f64 {
+        let norm = self.ex.norm_sqr() + self.ey.norm_sqr()
+            + self.hx.norm_sqr() + self.hy.norm_sqr();
+        2.0 * (self.ex * self.hy.conj() - self.ey * self.hx.conj()).re / norm
     }
 
     #[inline]
@@ -257,6 +253,8 @@ pub struct LayerWaves {
 }
 
 const THR: f64 = 1e-7;
+/// |Im(q)| above which a mode counts as decaying rather than numerically real.
+const EVANESCENT_IM: f64 = 1e-8;
 
 #[inline]
 fn round10(x: f64) -> f64 {
@@ -300,15 +298,30 @@ pub fn sort_partial_waves_full(
 /// Shared sort core: split/sort given prebuilt Wave records.
 fn sort_with_waves(vals: &[C; 4], vecs: &Mat4, waves: &[Wave; 4]) -> LayerWaves {
 
-    let mut id_trans: Vec<usize> = Vec::with_capacity(2);
-    let mut id_refl: Vec<usize> = Vec::with_capacity(2);
-    for k in 0..4 {
-        let test = vals[k].re + round10(vals[k].im);
-        if test > 0.0 {
-            id_trans.push(k);
+    let split = |forward: &dyn Fn(usize) -> bool| -> (Vec<usize>, Vec<usize>) {
+        (0..4).partition(|&k| forward(k))
+    };
+    // Evanescent modes of a lossless medium carry no z-flux, and Re(q) can have
+    // either sign when the optic axis is tilted in the plane of incidence. Only
+    // Im(q) says which way they decay.
+    let decays = |k: usize| vals[k].im.abs() > EVANESCENT_IM;
+    let (mut id_trans, mut id_refl) = split(&|k| {
+        if decays(k) && waves[k].rel_flux_z().abs() < 1e-9 {
+            vals[k].im > 0.0
         } else {
-            id_refl.push(k);
+            vals[k].re + round10(vals[k].im) > 0.0 // pyllama rule
         }
+    });
+    if id_trans.len() != 2 {
+        // Lossy version of the same case, or a propagating mode whose energy
+        // and phase move in opposite z-directions.
+        (id_trans, id_refl) = split(&|k| {
+            if decays(k) {
+                vals[k].im > 0.0
+            } else {
+                waves[k].rel_flux_z() > 0.0
+            }
+        });
     }
 
     if id_trans.len() != 2 || id_refl.len() != 2 {

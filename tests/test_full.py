@@ -17,21 +17,22 @@ from numpy import linalg as la
 
 from navette import berreman as bl
 import ref_pyllama as ref
-import full_berreman as fb_raw
 
 
 def fb(eps, rho, rhop, mu, K_x):
-    """full_berreman with the determinant-division typo corrected (num/det),
-    which is the physically-intended form (reduces to the simple matrix)."""
+    """full_berreman.calc_berreman_matrix with its errors corrected:
+    division by det (not by 1/det), column 0 in a3/a7 (they multiply Hx), and
+    rho02 (not rhop02) in row 1. test_review_regressions.py checks the result
+    against Maxwell's equations directly."""
     e, r, rp, m = (np.asarray(x, complex) for x in (eps, rho, rhop, mu))
     det = e[2, 2] * m[2, 2] - r[2, 2] * rp[2, 2]
     a1 = (rp[2, 0] * r[2, 2] - e[2, 0] * m[2, 2]) / det
     a2 = ((rp[2, 1] - K_x) * r[2, 2] - e[2, 1] * m[2, 2]) / det
-    a3 = (m[2, 1] * r[2, 2] - r[2, 0] * m[2, 2]) / det
+    a3 = (m[2, 0] * r[2, 2] - r[2, 0] * m[2, 2]) / det
     a4 = (m[2, 1] * r[2, 2] - (r[2, 1] + K_x) * m[2, 2]) / det
     a5 = (rp[2, 2] * e[2, 0] - e[2, 2] * rp[2, 0]) / det
     a6 = (rp[2, 2] * e[2, 1] - (rp[2, 1] - K_x) * e[2, 2]) / det
-    a7 = (rp[2, 2] * r[2, 1] - e[2, 2] * m[2, 0]) / det
+    a7 = (rp[2, 2] * r[2, 0] - e[2, 2] * m[2, 0]) / det
     a8 = ((r[2, 1] + K_x) * rp[2, 2] - e[2, 2] * m[2, 1]) / det
     B = np.zeros((4, 4), complex)
     rpk, rmk = rp[1, 2] + K_x, r[1, 2] - K_x
@@ -39,10 +40,10 @@ def fb(eps, rho, rhop, mu, K_x):
     B[0, 1] = m[1, 1] + rpk * a4 + m[1, 2] * a8
     B[0, 2] = rp[1, 1] + rpk * a2 + m[1, 2] * a6
     B[0, 3] = -(m[1, 0] + rpk * a3 + m[1, 2] * a7)
-    B[1, 0] = e[0, 0] + e[0, 2] * a1 + rp[0, 2] * a5
-    B[1, 1] = r[0, 1] + e[0, 2] * a4 + rp[0, 2] * a8
-    B[1, 2] = e[0, 1] + e[0, 2] * a2 + rp[0, 2] * a6
-    B[1, 3] = -(r[0, 0] + e[0, 2] * a3 + rp[0, 2] * a7)
+    B[1, 0] = e[0, 0] + e[0, 2] * a1 + r[0, 2] * a5
+    B[1, 1] = r[0, 1] + e[0, 2] * a4 + r[0, 2] * a8
+    B[1, 2] = e[0, 1] + e[0, 2] * a2 + r[0, 2] * a6
+    B[1, 3] = -(r[0, 0] + e[0, 2] * a3 + r[0, 2] * a7)
     B[2, 0] = -(rp[0, 0] + rp[0, 2] * a1 + m[0, 2] * a5)
     B[2, 1] = -(m[0, 1] + rp[0, 2] * a4 + m[0, 2] * a8)
     B[2, 2] = -(rp[0, 1] + rp[0, 2] * a2 + m[0, 2] * a6)

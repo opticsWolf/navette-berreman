@@ -117,6 +117,8 @@ def _ubf_array(oscs: Sequence[Mapping[str, float]]) -> np.ndarray:
     for i, o in enumerate(oscs):
         try:
             eu = float(o["Eu"])
+            if not eu > 0:
+                raise ValueError(f"UBF oscillator {i}: Eu must be > 0")
             rows.append([
                 float(o["Eg"]),
                 float(o["Ec"]),
@@ -127,8 +129,6 @@ def _ubf_array(oscs: Sequence[Mapping[str, float]]) -> np.ndarray:
             ])
         except KeyError as exc:
             raise ValueError(f"UBF oscillator {i} missing key {exc}") from exc
-        if eu <= 0:
-            raise ValueError(f"UBF oscillator {i}: Eu must be > 0")
     return np.ascontiguousarray(rows, dtype=np.float64)
 
 

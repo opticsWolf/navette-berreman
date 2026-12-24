@@ -10,7 +10,7 @@ use crate::cmatrix::{c, cone, czero, mat2_inv, mat2_mul, mat4_inv, mat4_mul, mat
 use crate::berreman::{berreman_full, berreman_simple, halfspace_waves, layer_waves_full,
                       layer_waves_simple, propagation_diag, LayerWaves, Tensor3};
 use crate::expm::mat4_expm;
-use crate::roughness::interface_factors;
+use crate::roughness::{interface_factors, transfer_factors};
 
 /// One layer as seen by the stack solver: its interface matrix P (eigenvectors
 /// in columns), the diagonal propagation phases Q, and the raw partial-wave
@@ -131,6 +131,70 @@ pub fn fresnel_from_transfer(tm: &Mat4) -> Jones {
 /// backward propagation matrices are diagonal too. If `rough_type != 0` the
 /// interface is dressed with the roughness form factors (Route 1).
 fn s_to_next(a: &SLayer, b: &SLayer, k0: f64, rough_type: i32, sigma: f64) -> Option<Mat4> {
+    let mid = if rough_type == 5 && sigma != 0.0 {
+        nevot_croce_interface(a, b, k0, sigma)?
+    } else {
+        interface_coupling(a, b, k0, rough_type, sigma)?
+    };
+
+    // Q_forward = diag(q0, q1, 1, 1); Q_backward = diag(1, 1, q2, q3).
+    // S = Q_backward^{-1} · mid · Q_forward.
+    let qf = [a.q[0], a.q[1], cone(), cone()];
+    let qb_inv = [cone(), cone(), a.q[2].recip(), a.q[3].recip()];
+    let mut s = [[czero(); 4]; 4];
+    for i in 0..4 {
+        for j in 0..4 {
+            s[i][j] = qb_inv[i] * mid[i][j] * qf[j];
+        }
+    }
+    Some(s)
+}
+
+/// Névot–Croce interface scattering matrix (rows/columns as in
+/// `interface_coupling`). Each incidence side uses the averaged transfer matrix
+/// from the medium the light leaves into the one it enters, with no wave
+/// coming back from the far side. That reproduces upstream's (r·f, t·ga) on
+/// both sides and does not depend on how modes are ordered within a pair.
+fn nevot_croce_interface(a: &SLayer, b: &SLayer, k0: f64, sigma: f64) -> Option<Mat4> {
+    let averaged = |to: &SLayer, from: &SLayer| -> Option<Mat4> {
+        let mut m = mat4_mul(&mat4_inv(&to.p)?, &from.p);
+        let w = transfer_factors(&to.q_raw, &from.q_raw, k0, sigma);
+        for i in 0..4 {
+            for j in 0..4 {
+                m[i][j] *= w[i][j];
+            }
+        }
+        Some(m)
+    };
+    // From a: (a-amplitudes) = n · (b forward), so t = n00⁻¹, r = n10·n00⁻¹.
+    let n = averaged(a, b)?;
+    let t_ab = mat2_inv(&block(&n, 0, 0))?;
+    let r_a = mat2_mul(&block(&n, 1, 0), &t_ab);
+    // From b: (b-amplitudes) = m · (a backward).
+    let m = averaged(b, a)?;
+    let t_ba = mat2_inv(&block(&m, 1, 1))?;
+    let r_b = mat2_mul(&block(&m, 0, 1), &t_ba);
+    let mut s = [[czero(); 4]; 4];
+    for i in 0..2 {
+        for j in 0..2 {
+            s[i][j] = t_ab[i][j];
+            s[i][j + 2] = r_b[i][j];
+            s[i + 2][j] = r_a[i][j];
+            s[i + 2][j + 2] = t_ba[i][j];
+        }
+    }
+    Some(s)
+}
+
+/// Bare interface coupling P_in⁻¹·P_out, dressed element by element with the
+/// roughness form factors of types 1–4.
+fn interface_coupling(
+    a: &SLayer,
+    b: &SLayer,
+    k0: f64,
+    rough_type: i32,
+    sigma: f64,
+) -> Option<Mat4> {
     // P_out columns: a0, a1, -b2, -b3 ; P_in columns: b0, b1, -a2, -a3
     let mut p_out = [[czero(); 4]; 4];
     let mut p_in = [[czero(); 4]; 4];
@@ -158,18 +222,7 @@ fn s_to_next(a: &SLayer, b: &SLayer, k0: f64, rough_type: i32, sigma: f64) -> Op
             }
         }
     }
-
-    // Q_forward = diag(q0, q1, 1, 1); Q_backward = diag(1, 1, q2, q3).
-    // S = Q_backward^{-1} · mid · Q_forward.
-    let qf = [a.q[0], a.q[1], cone(), cone()];
-    let qb_inv = [cone(), cone(), a.q[2].recip(), a.q[3].recip()];
-    let mut s = [[czero(); 4]; 4];
-    for i in 0..4 {
-        for j in 0..4 {
-            s[i][j] = qb_inv[i] * mid[i][j] * qf[j];
-        }
-    }
-    Some(s)
+    Some(mid)
 }
 
 #[inline]
@@ -215,22 +268,25 @@ pub fn mat4_pow(m: &Mat4, mut p: u32) -> Mat4 {
 /// S^⊗2 = combine(S, S); binary exponentiation identical to mat4_pow
 /// but with s_combine as the product. Valid because every cell is identical
 /// (and s_combine is associative — pinned by G10a, load-bearing).
-fn s_pow(s: &Mat4, mut p: u32) -> Mat4 {
+fn s_pow(s: &Mat4, mut p: u32) -> Option<Mat4> {
     let mut base = *s;
     let mut acc = crate::cmatrix::mat4_identity();
     while p > 0 {
         if p & 1 == 1 {
-            acc = s_combine(&base, &acc);
+            acc = s_combine(&base, &acc)?;
         }
-        base = s_combine(&base, &base);
         p >>= 1;
+        if p > 0 {
+            base = s_combine(&base, &base)?;
+        }
     }
-    acc
+    Some(acc)
 }
 
 /// Redheffer combination of two 4x4 scattering matrices
-/// (`pyllama.combine_scattering_matrices`).
-fn s_combine(ab: &Mat4, bc: &Mat4) -> Mat4 {
+/// (`pyllama.combine_scattering_matrices`). None when the reverberation term
+/// (I − ab01·bc10) is singular, so the point is reported as failed.
+fn s_combine(ab: &Mat4, bc: &Mat4) -> Option<Mat4> {
     let ab00 = block(ab, 0, 0);
     let ab01 = block(ab, 0, 1);
     let ab10 = block(ab, 1, 0);
@@ -248,7 +304,7 @@ fn s_combine(ab: &Mat4, bc: &Mat4) -> Mat4 {
             imp[i][j] = imp[i][j] - prod[i][j];
         }
     }
-    let cmat = mat2_inv(&imp).unwrap_or_else(mat2_iden);
+    let cmat = mat2_inv(&imp)?;
 
     let ac00 = mat2_mul(&mat2_mul(&bc00, &cmat), &ab00);
     let ac01 = mat2_add(&bc01, &mat2_mul(&mat2_mul(&mat2_mul(&bc00, &cmat), &ab01), &bc11));
@@ -256,12 +312,12 @@ fn s_combine(ab: &Mat4, bc: &Mat4) -> Mat4 {
     let inner = mat2_add(&mat2_iden(), &mat2_mul(&mat2_mul(&bc10, &cmat), &ab01));
     let ac11 = mat2_mul(&mat2_mul(&ab11, &inner), &bc11);
 
-    [
+    Some([
         [ac00[0][0], ac00[0][1], ac01[0][0], ac01[0][1]],
         [ac00[1][0], ac00[1][1], ac01[1][0], ac01[1][1]],
         [ac10[0][0], ac10[0][1], ac11[0][0], ac11[0][1]],
         [ac10[1][0], ac10[1][1], ac11[1][0], ac11[1][1]],
-    ]
+    ])
 }
 
 /// Full scattering matrix of a single-period stack (`pyllama.build_scattering_matrix`
@@ -282,9 +338,8 @@ pub fn scattering_matrix(
     let (rtn, sgn) = rough[n];
     let s_entry = s_to_next(entry, &layers[0], k0, rt0, sg0)?;
     let s_exit = s_to_next(&layers[n - 1], exit, k0, rtn, sgn)?;
-    let s = s_combine(&s_in, &s_exit);
-    let s = s_combine(&s_entry, &s);
-    Some(s)
+    let s = s_combine(&s_in, &s_exit)?;
+    s_combine(&s_entry, &s)
 }
 
 /// Interior scattering matrix of a bare layer sequence (no half-spaces):
@@ -302,7 +357,7 @@ fn scattering_interior(
         for kl in (0..(n - 1)).rev() {
             let (rt, sg) = rough_interior[kl];
             let s_layer = s_to_next(&slayers[kl], &slayers[kl + 1], k0, rt, sg)?;
-            s = s_combine(&s_layer, &s);
+            s = s_combine(&s_layer, &s)?;
         }
     }
     Some(s)
@@ -539,7 +594,7 @@ fn refl_power_only(j: &Jones) -> Mat2 {
 
 /// Transmitted power per input polarization from exit-mode amplitudes.
 /// `b_cols[j]` = [b0, b1] exit forward amplitudes for input pol j
-/// (from fields::exit_amplitudes on the transfer matrix).
+/// (the columns of J_trans).
 /// Diagonal-only: with a mode-resolved exit basis there is no (p,s)-projected
 /// cross power (documented shape choice).
 fn transmitted_power_flux(
@@ -618,17 +673,13 @@ pub(crate) fn build_slayers(layers: &[LayerSpec], kx: f64, k0: f64) -> Vec<SLaye
     slayers
 }
 
-/// Shared tail: Jones → circular → power → SolveResult (both power arms,
-/// incl. the Phase-1 Flux arm). `tm_full` is the entry→exit transfer matrix,
-/// needed only by the Flux arm; callers pass None for isotropic exits
-/// (zero extra cost on the legacy path).
+/// Shared tail: Jones → circular → power → SolveResult (both power arms).
 fn finish(
     jones: Jones,
     factor: f64,
     exit_spec: &ExitSpec,
     entry: &SLayer,
     exit_sl: &SLayer,
-    tm_full: Option<Mat4>,
 ) -> Option<SolveResult> {
     let jones_circ = jones_to_circular(&jones);
     let (r_power, t_power, power_method) = match exit_spec {
@@ -638,13 +689,12 @@ fn finish(
             (r, t, PowerMethod::JonesFactor)
         }
         ExitSpec::Anisotropic { .. } => {
-            // Amplitude path needs the transfer matrix even for SM solves
-            // (one extra sandwich per point; documented cost).
-            let tm = tm_full?;
-            let a_p = crate::fields::exit_amplitudes(&tm, [cone(), czero()])?;
-            let a_s = crate::fields::exit_amplitudes(&tm, [czero(), cone()])?;
+            // J_trans columns ARE the exit-mode amplitudes, for every method.
+            // Using them keeps T consistent with R (roughness included) and
+            // as stable as the method that produced them.
             let inc = entry_flux(entry)?;
-            let b = [[a_p[0], a_p[1]], [a_s[0], a_s[1]]];
+            let t = &jones.trans;
+            let b = [[t[0][0], t[1][0]], [t[0][1], t[1][1]]];
             let t = transmitted_power_flux(exit_sl, &b, &inc)?;
             (refl_power_only(&jones), t, PowerMethod::Flux)
         }
@@ -668,7 +718,7 @@ pub fn solve_stack(geom: &Geometry, layers: &[LayerSpec], method: Method) -> Opt
     // interior layers
     let slayers = build_slayers(layers, kx, k0);
 
-    let (jones, tm_hint) = match method {
+    let jones = match method {
         Method::Scattering => {
             // one (rough_type, sigma) per interface: [entry|l0, l0|l1, …, l_{n-1}|exit]
             let mut rough: Vec<(i32, f64)> = Vec::with_capacity(layers.len() + 1);
@@ -677,31 +727,22 @@ pub fn solve_stack(geom: &Geometry, layers: &[LayerSpec], method: Method) -> Opt
             }
             rough.push(geom.exit_roughness);
             let sm = scattering_matrix(&entry, &slayers, &exit, k0, &rough)?;
-            (fresnel_from_scattering(&sm), None)
+            fresnel_from_scattering(&sm)
         }
         Method::Transfer => {
             let tm = transfer_matrix(&entry, &slayers, &exit)?;
-            let j = fresnel_from_transfer(&tm);
-            (j, Some(tm))
+            fresnel_from_transfer(&tm)
         }
         Method::Exponential => {
             // Same half-space sandwich as TM; layer matrices are
             // exp(i·k0·d·Δ) instead of P·Q·P⁻¹ (== live _get_fresnel_EM
             // sharing _get_fresnel_TM's extraction).
             let em = exponential_matrix(&entry, layers, &exit, kx, k0)?;
-            (fresnel_from_transfer(&em), None)
+            fresnel_from_transfer(&em)
         }
     };
 
-    // Transfer matrix for the Flux arm: reuse the TM arm's, else build once.
-    let tm_full = match (&geom.exit, tm_hint) {
-        (ExitSpec::Isotropic(_), h) => h, // ignored by finish (zero cost)
-        (ExitSpec::Anisotropic { .. }, Some(tm)) => Some(tm),
-        (ExitSpec::Anisotropic { .. }, None) => {
-            Some(transfer_matrix(&entry, &slayers, &exit)?)
-        }
-    };
-    finish(jones, factor, &geom.exit, &entry, &exit, tm_full)
+    finish(jones, factor, &geom.exit, &entry, &exit)
 }
 
 /// Solve a unit cell repeated `periods` times (fast path: L eigs, O(log N)
@@ -732,13 +773,6 @@ pub fn solve_stack_periodic(
     let cell_sl = build_slayers(cell, kx, head.k0);
     let l = cell_sl.len();
 
-    // Powered transfer sandwich (TM answer directly; Flux arm for SM/EM).
-    // O(log N) matmuls, no expansion.
-    let tcell = transfer_cell(&cell_sl)?;
-    let tpow = mat4_pow(&tcell, periods);
-    let exit_pinv = mat4_inv(&exit.p)?;
-    let tm_full = mat4_mul(&mat4_mul(&exit_pinv, &tpow), &entry.p);
-
     let jones = match method {
         Method::Scattering => {
             // interior dressings: interface l[k]|l[k+1] carries
@@ -751,26 +785,32 @@ pub fn solve_stack_periodic(
             // the expanded count (N-1 wraps + 1 entry = N uses).
             let (rt0, sg0) = cell[0].front_roughness;
             let wrap = s_to_next(&cell_sl[l - 1], &cell_sl[0], k0, rt0, sg0)?;
-            let wcell = s_combine(&wrap, &bare); // wrap-first cell [W, I]
-            let s = s_combine(&bare, &s_pow(&wcell, periods - 1));
+            let wcell = s_combine(&wrap, &bare)?; // wrap-first cell [W, I]
+            let s = s_combine(&bare, &s_pow(&wcell, periods - 1)?)?;
             let s_entry = s_to_next(&entry, &cell_sl[0], k0, rt0, sg0)?;
             let (rtn, sgn) = geom.exit_roughness;
             let s_exit = s_to_next(&cell_sl[l - 1], &exit, k0, rtn, sgn)?;
-            let s = s_combine(&s_combine(&s_entry, &s), &s_exit);
+            let s = s_combine(&s_combine(&s_entry, &s)?, &s_exit)?;
             fresnel_from_scattering(&s)
         }
-        Method::Transfer => fresnel_from_transfer(&tm_full),
+        Method::Transfer => {
+            // Powered transfer sandwich: O(log N) matmuls, no expansion.
+            let tpow = mat4_pow(&transfer_cell(&cell_sl)?, periods);
+            let exit_pinv = mat4_inv(&exit.p)?;
+            fresnel_from_transfer(&mat4_mul(&mat4_mul(&exit_pinv, &tpow), &entry.p))
+        }
         Method::Exponential => {
             let mut ecell = crate::cmatrix::mat4_identity();
             for ls in cell {
                 ecell = mat4_mul(&exp_layer(ls, kx, k0), &ecell);
             }
             let epow = mat4_pow(&ecell, periods);
+            let exit_pinv = mat4_inv(&exit.p)?;
             let em = mat4_mul(&mat4_mul(&exit_pinv, &epow), &entry.p);
             fresnel_from_transfer(&em)
         }
     };
-    finish(jones, factor, &geom.exit, &entry, &exit, Some(tm_full))
+    finish(jones, factor, &geom.exit, &entry, &exit)
 }
 
 #[cfg(test)]
@@ -823,6 +863,19 @@ mod tests {
         }
     }
 
+    /// A singular reverberation term must fail, not become a finite answer.
+    #[test]
+    fn redheffer_singular_is_reported() {
+        let mut ab = crate::cmatrix::mat4_identity();
+        let mut bc = ab;
+        for i in 0..2 {
+            ab[i][i + 2] = cone();
+            bc[i + 2][i] = cone();
+        }
+        assert!(s_combine(&ab, &bc).is_none());
+        assert!(s_pow(&ab, 3).is_some());
+    }
+
     /// G10a: Redheffer identity (both sides), s_pow vs naive, associativity.
     /// Associativity is LOAD-BEARING: binary exponentiation is invalid without
     /// it (Redheffer cascading of two-ports is associative — verified here).
@@ -833,25 +886,23 @@ mod tests {
         for _ in 0..20 {
             // physically-shaped S (blocks < 1 in norm, like real scatterers)
             let s = mat4_scale(&rand_mat4(&mut st), c(0.1, 0.0));
-            assert!(max_diff(&s_combine(&i, &s), &s) < 1e-14);
-            assert!(max_diff(&s_combine(&s, &i), &s) < 1e-14);
+            assert!(max_diff(&s_combine(&i, &s).unwrap(), &s) < 1e-14);
+            assert!(max_diff(&s_combine(&s, &i).unwrap(), &s) < 1e-14);
             // s_pow vs naive repeated LEFT-combine, p = 1..6
             let mut naive = i;
             for p in 1..7u32 {
-                naive = s_combine(&s, &naive);
-                let d = max_diff(&s_pow(&s, p), &naive);
+                naive = s_combine(&s, &naive).unwrap();
+                let d = max_diff(&s_pow(&s, p).unwrap(), &naive);
                 assert!(d < 1e-12, "spow {p} diff {d:e}");
             }
         }
         // associativity on random triples (scaled 0.1 like real scatterers so
-        // the internal (I − ab01·bc10) inverse stays well-conditioned and the
-        // unwrap_or_else-identity fallback never fires — the fallback is not
-        // associative, and testing THROUGH it would be a false negative).
+        // the internal (I − ab01·bc10) inverse stays well-conditioned).
         for _ in 0..10 {
             let sc = |m: Mat4| mat4_scale(&m, c(0.1, 0.0));
             let (a, b, cc) = (sc(rand_mat4(&mut st)), sc(rand_mat4(&mut st)), sc(rand_mat4(&mut st)));
-            let ab_c = s_combine(&s_combine(&a, &b), &cc);
-            let a_bc = s_combine(&a, &s_combine(&b, &cc));
+            let ab_c = s_combine(&s_combine(&a, &b).unwrap(), &cc).unwrap();
+            let a_bc = s_combine(&a, &s_combine(&b, &cc).unwrap()).unwrap();
             let d = max_diff(&ab_c, &a_bc);
             assert!(d < 1e-12, "associativity diff {d:e}");
         }

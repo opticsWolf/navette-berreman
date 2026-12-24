@@ -12,24 +12,29 @@
 //! | 2    | two-delta                     | cos(q)                       |
 //! | 3    | Lorentzian / exponential      | 1/(1 + q²/2)                 |
 //! | 4    | Gaussian (Debye–Waller)       | exp(−q²/2)                   |
-//! | 5    | Névot–Croce (Gaussian cross)  | exp(−2·ka·kb·σ²) on REFLECTION; |
-//! |      |                               | exp(−(Δkz)²σ²/2) (= W_4) on      |
-//! |      |                               | TRANSMISSION (upstream smatrix  |
-//! |      |                               | applies f to t as well — known  |
-//! |      |                               | energy bug, see Phase 8 §8.1;   |
-//! |      |                               | we diverge by design)          |
+//! | 5    | Névot–Croce                   | see below                    |
 //!
-//! Each `W` is the characteristic function of the interface height distribution;
-//! its argument is the z-wavevector transfer between the two coupled partial
-//! waves. For an interface between media with partial-wave z-wavevectors
-//! kz = k0·q, the element of the interface scattering matrix coupling incoming
-//! mode `j` to outgoing mode `i` is multiplied by `W((kz_in[j] − kz_out[i])·σ)`
-//! (types 1–4) or the Névot–Croce cross factor (type 5). In the isotropic limit
-//! the four forward/backward modes become degenerate, the factor is constant
-//! within each reflection/transmission block, and this reduces exactly to the
-//! smatrix scalar dressing (`r12·W(2kz1σ)`, `r21·W(2kz2σ)`,
-//! `t12,t21·W((kz1−kz2)σ)`; type 5 → `exp(−2kz1kz2σ²)` on reflection and
-//! `W_4((kz1−kz2)σ)` on transmission (corrected smatrix semantics, Phase 8).
+//! Types 1–4: each `W` is the characteristic function of the interface height
+//! distribution; its argument is the z-wavevector transfer between the two
+//! coupled partial waves. With kz = k0·q, the element of the interface
+//! scattering matrix coupling incoming mode `j` to outgoing mode `i` is
+//! multiplied by `W((kz_in[j] − kz_out[i])·σ)`. In the isotropic limit this is
+//! the smatrix scalar dressing (`r12·W(2kz1σ)`, `r21·W(2kz2σ)`,
+//! `t12,t21·W((kz1−kz2)σ)`).
+//!
+//! Type 5 averages the interface TRANSFER matrix over Gaussian heights, which
+//! multiplies its element between mode `j` of one medium and mode `i` of the
+//! other by `exp(−(kz_j − kz_i)²σ²/2)` with signed kz (`transfer_factors`).
+//! This is the anisotropic form of Sajti & Deák, arXiv:2603.06074, Eq. (62).
+//! Scattering amplitudes follow from the averaged matrix (transfer.rs,
+//! `nevot_croce_interface`). For isotropic media that gives exactly
+//!   r → r·exp(−2·kz1·kz2·σ²),   t → t·exp(+(kz1−kz2)²σ²/2),
+//! identical to upstream `nevot_croce_factors` (navette 0.7.7 and 0.13.0) and
+//! to Esashi et al., OSA Continuum 4, 1497 (2021). The transmission exponent
+//! is POSITIVE: t is the reciprocal of an averaged element. R + T = 1 then
+//! holds to first order in σ² for s-polarisation and at normal incidence;
+//! p-polarisation at an angle already deviates at order σ². At large σ or index
+//! contrast R + T exceeds 1: the model is outside its validity range there.
 
 use crate::berreman::Tensor3;
 use crate::cmatrix::{c, cone, Mat4, C};
@@ -174,8 +179,8 @@ pub fn graded_tensors(
 }
 
 /// Roughness height-distribution form factor W(q). Mirrors
-/// `smatrix::func_0::w_function_inner`. Type 5 is handled separately (it is a
-/// two-media cross factor, not a single-argument W), so it returns 1 here.
+/// `smatrix::func_0::w_function_inner`. Type 5 is handled separately
+/// (`transfer_factors`), so it returns 1 here.
 #[inline]
 pub fn w_function(q: C, rough_type: i32) -> C {
     match rough_type {
@@ -199,6 +204,7 @@ pub fn w_function(q: C, rough_type: i32) -> C {
 /// `a` (incident side) and layer `b` (transmitted side), given their *raw*
 /// partial-wave eigenvalues `qa`, `qb` (so kz = k0·q, signed), the vacuum
 /// wavenumber `k0`, the RMS roughness `sigma`, and the `rough_type` code.
+/// Types 1–4 only; type 5 does not act on scattering elements.
 ///
 /// Mode ordering is [trans0, trans1, refl0, refl1]: indices 0,1 are forward
 /// (+Re kz), 2,3 are backward (−Re kz). The interface scattering matrix rows /
@@ -220,38 +226,25 @@ pub fn interface_factors(
     }
     let kza: [C; 4] = [qa[0] * k0, qa[1] * k0, qa[2] * k0, qa[3] * k0];
     let kzb: [C; 4] = [qb[0] * k0, qb[1] * k0, qb[2] * k0, qb[3] * k0];
-    let s2 = c(sigma * sigma, 0.0);
 
     for i in 0..4 {
         for j in 0..4 {
-            if rough_type == 5 {
-                match (i < 2, j < 2) {
-                    (true, true) | (false, false) => {
-                        // TRANSMISSION (forward a→b / backward b→a): Nevot–Croce
-                        // theory gives the Gaussian transfer factor
-                        //   ga = exp(−(Δkz)²σ²/2) = W_4((kz_in − kz_out)·σ),
-                        // NOT the reflection cross factor. Upstream applies f
-                        // to t (bug, Phase 8 §8.1); we diverge here by design (§8.6).
-                        // Isotropic check: (T,T): (+kz1)−(+kz2); (F,F):
-                        // (−kz2)−(−kz1) = same Δkz → ga on both. ✓
-                        let kz_out = if i < 2 { kzb[i] } else { kza[i] };
-                        let kz_in = if j < 2 { kza[j] } else { kzb[j] };
-                        w[i][j] = w_function((kz_in - kz_out) * c(sigma, 0.0), 4);
-                    }
-                    _ => {
-                        // REFLECTION (front a-side / back b-side): NC cross
-                        // factor exp(−2·ka·kb·σ²), mode-pair selection collapses
-                        // to +kz1·kz2 in the isotropic limit (unchanged).
-                        // (F,T): j<2 → (kza[j], kzb[j]); (T,F): j≥2 → (kza[i], kzb[i]).
-                        let (ka, kb) = if j < 2 { (kza[j], kzb[j]) } else { (kza[i], kzb[i]) };
-                        w[i][j] = (-c(2.0, 0.0) * ka * kb * s2).exp();
-                    }
-                }
-            } else {
-                let kz_out = if i < 2 { kzb[i] } else { kza[i] };
-                let kz_in = if j < 2 { kza[j] } else { kzb[j] };
-                w[i][j] = w_function((kz_in - kz_out) * c(sigma, 0.0), rough_type);
-            }
+            let kz_out = if i < 2 { kzb[i] } else { kza[i] };
+            let kz_in = if j < 2 { kza[j] } else { kzb[j] };
+            w[i][j] = w_function((kz_in - kz_out) * c(sigma, 0.0), rough_type);
+        }
+    }
+    w
+}
+
+/// Névot–Croce factors for the interface transfer matrix `P_to⁻¹·P_from`:
+/// element [i][j] couples mode `j` of `from` to mode `i` of `to` and is
+/// multiplied by exp(−(kz_from[j] − kz_to[i])²σ²/2), kz signed.
+pub fn transfer_factors(q_to: &[C; 4], q_from: &[C; 4], k0: f64, sigma: f64) -> Mat4 {
+    let mut w = [[cone(); 4]; 4];
+    for i in 0..4 {
+        for j in 0..4 {
+            w[i][j] = w_function((q_from[j] - q_to[i]) * (k0 * sigma), 4);
         }
     }
     w

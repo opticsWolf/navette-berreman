@@ -5,17 +5,15 @@
 //! Audit findings pinned here (Phase 8; verified against the 0.7.0 sources in
 //! the pre-downloaded .crate, NOT assumed):
 //!  * `w_function_inner` (codes 0-4) is formula-identical to ours — asserted.
-//!  * `nevot_croce_factors` returns `(f, ga)` with
-//!    `ga = exp(+(Δkz)²σ²/2)` — SIGN-FLIPPED vs Névot–Croce theory and vs
-//!    upstream's own types-1..4 arm (`W_4`, decaying). Upstream applies
-//!    `(r·f, t·ga)`, so their code-5 transmission is unphysical (their own
-//!    docs: R+T up to 49.4). We assert our transmission block against W_4
-//!    (theory), and assert upstream ga differs the documented way — this
-//!    test FAILS LOUDLY if a future upstream release fixes the sign, which
-//!    is the intended re-audit tripwire (then revisit §8.6 fork-guard).
+//!  * `nevot_croce_factors` returns `(f, ga)` with `f = exp(−2·kz1·kz2·σ²)` and
+//!    `ga = exp(+(Δkz)²σ²/2)`, applied as `(r·f, t·ga)`. That is the
+//!    Névot–Croce result, and the solver's type-5 interface reproduces it for
+//!    isotropic media (asserted at stack level below). Unchanged in 0.13.0.
 
-use _berreman::cmatrix::{c, cone, C};
-use _berreman::roughness::{interface_factors, w_function};
+use _berreman::berreman::diag_eps;
+use _berreman::cmatrix::{c, C};
+use _berreman::roughness::w_function;
+use _berreman::transfer::{solve_stack, Geometry, LayerSpec, Method};
 use navette::smatrix::optics_core::{nevot_croce_factors, w_function_inner};
 
 fn close(a: C, b: C, tol: f64) -> bool {
@@ -62,47 +60,34 @@ fn w_parity_with_upstream() {
     }
 }
 
-/// §8.3 pin on an isotropic lossy fixture pair (kz1 = entry-side,
-///
-/// kz2 = film-side, k0 folded in): every reflection entry of our type-5
-/// block equals upstream `f`, every transmission entry equals the theoretical
-/// Gaussian transfer factor W_4 — while upstream `ga` is the sign-flipped
-/// variant (asserted to differ, with the expected magnitude).
+/// Type 5 on air | lossy film: the interface amplitudes must equal the smooth
+/// ones times upstream's `(f, ga)`. The exit is index-matched to the film, so
+/// the only interface is the rough one.
 #[test]
-fn type5_blocks_vs_theory_and_upstream() {
-    let k0 = 2.0 * std::f64::consts::PI / 550.0;
-    let k1 = c(k0 * 1.0, 0.0); // entry (air, normal incidence)
-    let k2 = c(k0 * 2.0, k0 * 1.5); // lossy film n = 2+1.5j
-    let sigma = 8.0;
-    let q1 = [k1 / k0, k1 / k0, -k1 / k0, -k1 / k0];
-    let q2 = [k2 / k0, k2 / k0, -k2 / k0, -k2 / k0];
-    let w = interface_factors(&q1, &q2, k0, sigma, 5);
-
-    let (f_up, ga_up) = nevot_croce_factors(k1, k2, sigma);
-    let ga_theory = w_function((k1 - k2) * c(sigma, 0.0), 4);
-    // Sharp pin of the sign flip: upstream ga = exp(+x), theory = exp(−x),
-    // so ga_up * ga_theory == 1 to fp noise. If a future upstream release
-    // fixes the sign, ga_up == ga_theory and this product becomes ga² ≠ 1 —
-    // the test fails loudly, which is the intended re-audit tripwire.
-    assert!(
-        close(ga_up * ga_theory, cone(), 1e-14),
-        "upstream ga relation changed; re-audit §8.6 (sign bug fixed?)"
-    );
-
-    for i in 0..4 {
-        for j in 0..4 {
-            match (i < 2, j < 2) {
-                (true, true) | (false, false) => assert!(
-                    close(w[i][j], ga_theory, 1e-15),
-                    "T-block [{i}][{j}] != W_4 transfer: {:?}",
-                    w[i][j]
-                ),
-                _ => assert!(
-                    close(w[i][j], f_up, 1e-15),
-                    "R-block [{i}][{j}] != upstream f: {:?}",
-                    w[i][j]
-                ),
-            }
+fn type5_matches_upstream_nevot_croce() {
+    let (wl, sigma) = (550.0, 8.0);
+    let k0 = 2.0 * std::f64::consts::PI / wl;
+    let n2 = c(2.0, 1.5);
+    let e = n2 * n2;
+    for theta in [0.0_f64, 0.5, 1.1] {
+        let geom = Geometry::isotropic(wl, theta, c(1.0, 0.0), n2, (0, 0.0));
+        let solve = |rough: (i32, f64)| {
+            let layer = LayerSpec {
+                eps: diag_eps(e, e, e),
+                thickness_nm: 40.0,
+                full: None,
+                front_roughness: rough,
+            };
+            solve_stack(&geom, &[layer], Method::Scattering).unwrap().jones
+        };
+        let (smooth, rough) = (solve((0, 0.0)), solve((5, sigma)));
+        let kx = theta.sin();
+        let kz1 = c(k0 * theta.cos(), 0.0);
+        let kz2 = (e - c(kx * kx, 0.0)).sqrt() * k0;
+        let (f, ga) = nevot_croce_factors(kz1, kz2, sigma);
+        for i in 0..2 {
+            assert!(close(rough.refl[i][i], smooth.refl[i][i] * f, 1e-15), "r, theta={theta}");
+            assert!(close(rough.trans[i][i], smooth.trans[i][i] * ga, 1e-15), "t, theta={theta}");
         }
     }
 }

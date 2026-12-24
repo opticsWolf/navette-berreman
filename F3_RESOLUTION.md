@@ -1,5 +1,12 @@
 # F3 Resolution Report — the lossy type-5 reflection residual
 
+> **Superseded 2026-12-25.** The reverberation mechanism below is right, but the
+> cause was an error in this solver: upstream's transmission factor
+> `exp(+(Δkz)²σ²/2)` is the correct Névot–Croce form (see F1, withdrawn, in
+> `NAVETTE_UPSTREAM_REVIEW.md`). Two statements below are wrong: upstream 0.7.x
+> does not apply `f` to transmission, and our decaying factor was not
+> energy-conserving. With the factor corrected the residual is gone.
+
 **Status: RESOLVED (2026-09-18) — not an upstream defect.** Commit `03a0c21`.
 The residual is the **F1 transmission fork seen through reverberation**;
 the wheel is vindicated and the original "mechanism open" ruling-out

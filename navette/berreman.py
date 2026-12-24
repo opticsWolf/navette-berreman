@@ -123,6 +123,8 @@ class Layer:
         layer). ``rough_type`` matches the smatrix integer codes:
         0 none, 1 uniform/box, 2 two-delta, 3 Lorentzian, 4 Gaussian
         (Debye–Waller), 5 Névot–Croce. Roughness requires ``method="scattering"``.
+        Type 5 is only valid for small sigma and index contrast; ``solve()``
+        warns when it creates energy (R + T > 1.01).
     """
 
     eps: np.ndarray
@@ -312,7 +314,24 @@ class BerremanStack:
                                  "only via the full entry point")
             raw = _rs_solve_simple(*args, eps, thick, rtypes, rvals,
                                     self.method, e_eps, self.periods)
-        return self._assemble(raw)
+        res = self._assemble(raw)
+        if 5 in rtypes:
+            self._warn_nevot_croce_gain(res)
+        return res
+
+    @staticmethod
+    def _warn_nevot_croce_gain(res):
+        """Névot–Croce creates energy outside its validity range (large sigma or
+        index contrast). R + T > 1 is the unambiguous sign of that."""
+        with np.errstate(invalid="ignore"):
+            tot = (res["R"].real.sum(axis=-2) + res["T"].real.sum(axis=-2))
+            worst = float(np.max(tot, initial=0.0, where=np.isfinite(tot)))
+        if worst > 1.01:
+            warnings.warn(
+                f"Névot–Croce roughness (type 5) gives R + T = {worst:.3f} > 1: sigma "
+                "or index contrast is outside the model's validity range. Use "
+                "graded_stack() or roughness type 4 instead.",
+                UserWarning, stacklevel=3)
 
     def _assemble(self, raw: dict) -> Dict[str, np.ndarray]:
         def cx(re, im):
@@ -519,8 +538,13 @@ def linear_optics(eps, wavelengths_nm=None, omega_rad_s=None,
     eps : (n,3,3) or (3,3) complex permittivity tensor stack.
     wavelengths_nm : spectrum (omega = 2*pi*c0/lambda computed for you).
     omega_rad_s : explicit angular frequency (same unit system as eps).
-    length_over_c : live's unit-scaling knob (L/c0 for a physical length;
-    default 1.0 = per-unit-length differentials).
+    length_over_c : live's unit-scaling knob: L/c0 for a physical length L.
+    The default 1.0 keeps live's raw numbers, which are omega-scaled (per
+    second), NOT per nm. Use ``1 / 299792458e9`` for per-nm values.
+
+    Sign convention: live composes ``M = expm(-L·D)``, so these b/d values are
+    the NEGATIVE of what ``mueller_from_diff`` and ``bulk_differential`` use.
+    Negate lb, lbp, ld and ldp before passing them on.
 
     Returns dict(ld, ldp, lb, lbp, absorbance_1, absorbance_2) — each (n,).
     NOTE: live's ``absorbance = max(v1, v2)`` stability hack is NOT inherited;
@@ -534,6 +558,7 @@ def linear_optics(eps, wavelengths_nm=None, omega_rad_s=None,
         omega = 2 * np.pi * _C0_NM_S / np.asarray(wavelengths_nm, dtype=float)
     else:
         omega = np.asarray(omega_rad_s, dtype=float)
+    omega = np.ascontiguousarray(np.atleast_1d(omega))
     if omega.size == 1 and n != 1:
         omega = np.full(n, float(omega.reshape(-1)[0]))
     if omega.size != n:
@@ -664,6 +689,9 @@ def mueller_from_diff_stack_product(b, d, absorbance, thickness,
             f"absorbance/thickness must have shape {bs.shape[:-1]}, "
             f"got {ab.shape} / {ts.shape}"
         )
+    if bs.shape[0] != m and not (bs.ndim == 2 and bs.shape[0] % m == 0):
+        raise ValueError(
+            f"b/d must have n_slices = {m} entries on axis 0, got {bs.shape}")
     n = bs.size // (m * 3)
     flat = _rs_diff_stack_product(
         np.ascontiguousarray(bs.reshape(-1, 3)).reshape(-1),
