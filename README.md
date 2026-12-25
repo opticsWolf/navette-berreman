@@ -63,23 +63,23 @@ After install: `from navette import berreman as bl`.
 
 ### Toolchain / version pins
 
-Built and validated with **rustc 1.98.1** (the same stable the upstream
-`navette` 0.7.0 wheel was compiled with), PyO3 **0.29.2**, numpy crate **0.29**,
+Built and validated with **rustc 1.100.1**, `navette` **0.13.1**, PyO3 **0.29.2**, numpy crate **0.29**,
 NumPy 2.x, maturin 1.14 (pinned `>=1.5,<2.0` like upstream), edition 2024,
 `abi3-py312` (forward-compatible wheels from 3.12 up). Policy mirrors upstream
 `navette`, with one addition:
 
 * **No rust-toolchain.toml, no rustc ceiling** — the crate rides stable, same
   as upstream's release CI (`dtolnay/rust-toolchain@stable`). Latest stable is
-  validated by every run of the gate suite.
-* **MSRV floor declared** (`rust-version = "1.85"` in Cargo.toml): edition 2024
-  needs 1.85, which dominates pyo3/numpy 0.29's own 1.83. Upstream declares no
-  MSRV; our floor documents the verified minimum instead.
+  validated by every run of the gate suite. On Windows, avoid rustc 1.101.0: it
+  crashes on release builds of the numpy crate 0.28, and 0.29 (used here) is
+  untested with it.
+* **MSRV floor declared** (`rust-version = "1.88"` in Cargo.toml): set by
+  `navette` 0.13, above edition 2024 (1.85) and pyo3/numpy 0.29 (1.83).
 * **`Cargo.lock` is committed** — for a cdylib shipped as wheels the lock is
   part of the build contract (upstream commits theirs in the workspace root);
   the full gate suite is the re-audit tripwire when it changes.
 * Dependency policy: only `num-complex` (core), the upstream `navette` crate
-  + `ndarray` 0.15 (materials adapters), and pyo3/numpy/rayon under the
+  + `ndarray` 0.16 (materials adapters; must match the version `navette` uses), and pyo3/numpy/rayon under the
   `python` feature. caret-pinned minors, exact resolution by lock.
 
 ## Python API
@@ -271,7 +271,7 @@ codes**:
 | 2    | two-delta                    |
 | 3    | Lorentzian / exponential     |
 | 4    | Gaussian (Debye–Waller)      |
-| 5    | Névot–Croce: `r·exp(−2·ka·kb·σ²)`, `t·exp(+(Δkz)²σ²/2)`, as in navette 0.7.7 and 0.13 |
+| 5    | Névot–Croce: `r·exp(−2·ka·kb·σ²)`, `t·exp(+(Δkz)²σ²/2)`, as in navette |
 
 **Route 1 — specular attenuation (Névot–Croce / W dressing).** A direct
 generalization of the smatrix dressing to anisotropic partial waves. For
@@ -343,18 +343,25 @@ Route-2 limitations (each surfaced, none silent):
 
 ### Materials (dispersion → tensors)
 
-`navette.berreman_materials` evaluates the 23 upstream dispersion models
-(Konstant … Roughness, including the Cody/Tauc/UBF KK trio) through the
+`navette.berreman_materials` evaluates 23 of upstream's 26 dispersion models
+(Konstant … Roughness, including the Cody/Tauc/UBF KK trio; not the free-form
+`PointWise`, `Spline` and `BSplineEps`) through the
 `navette` crates.io kernels — same spec vocabulary as upstream
-`navette.materials.evaluate`, live parity **0.0** on all models
-(`tests/test_materials.py`). Named `berreman_materials` (not `materials`)
+`navette.materials.evaluate`, live parity to rounding
+(≤ 4.4e-16) on all of them (`tests/test_materials.py`, needs the navette 0.13
+wheel). Named `berreman_materials` (not `materials`)
 because the upstream wheel already owns `navette.materials` in the merged
 namespace. `evaluate_tensor` builds birefringent `diag(n̂²)` stacks
 (isotropic / uniaxial / biaxial + optional `R eps Rᵀ` rotation) for
-`bl.Layer`; EMA mixes per axis. Two deliberate deltas: malformed `Table`
-input raises `ValueError` here instead of upstream's `PanicException`, and so
-do `n_data` and `k_data` on different wavelength grids, where upstream silently
-puts `k` on the `n` grid.
+`bl.Layer`; EMA mixes per axis. As upstream since 0.13.1, malformed `Table`
+input and `n_data`/`k_data` on different wavelength grids raise `ValueError`.
+
+> **Results changed with navette 0.13:** `TaucLorentz`, `CodyLorentz` and `UBF`
+> had a Kramers-Kronig error in every earlier navette release, and so here while
+> 0.7.7 was used. n moved by up to 0.015 and k by up to 0.009 in our examples.
+> Literature parameters need no change. Parameters **fitted** with navette
+> 0.12.3 or earlier absorbed the error: convert them with
+> `navette.fit.convert_kk`, or refit.
 
 ```python
 from navette import berreman_materials as mm
@@ -419,7 +426,7 @@ polarisation, so a lossless stack gives `R + T = 1` for any exit index and
   and a gyrotropic case vs the corrected reference at **1.7e-15**.
 * `test_roughness.py`: Route-1 roughness vs the `smatrix` engine on an identical
   isotropic stack — codes 0–5 × four angles, R and T (s and p), worst
-  **2.2e-14**, plus code 5 on a lossy film (**1.7e-15**). Needs navette 0.7 or later.
+  **1.6e-15**, plus code 5 on a lossy film (**1.4e-15**). Measured with navette 0.13.1.
 * `test_roughness_energy.py` (G13a): specular energy conservation, all codes ×
   sigmas × angles on lossless stacks (R+T ≤ 1 for codes 0–4; |R+T−1| < 0.5 %
   for code 5 at σ ≤ 2 nm) plus an absorbing arm.

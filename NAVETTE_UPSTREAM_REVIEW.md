@@ -49,7 +49,7 @@ Re-checked against 0.13.0: `nevot_croce_factors` is unchanged.
 
 ## F2 — Truncated `SQRT3` literal caps code-1 precision (trivial fix)
 
-**Submitted:** https://github.com/opticsWolf/Navette/pull/15 (2026-12-25).
+**FIXED in 0.13.1:** https://github.com/opticsWolf/Navette/pull/15 (2026-12-25).
 
 **Location:** `optics_core.rs:18`: `pub const SQRT3: f64 = 1.73205080757;`
 (11 digits; true value 1.7320508075688772…, relative error 7e-13).
@@ -102,7 +102,7 @@ reverberation in the film. With F1 withdrawn, R and T agree with upstream to
 
 ## F4 — `table_nk` panics across PyO3 on malformed input (low, robustness)
 
-**Submitted:** https://github.com/opticsWolf/Navette/pull/14 (2026-12-25).
+**FIXED in 0.13.1:** https://github.com/opticsWolf/Navette/pull/14 (2026-12-25).
 
 **Location:** crate `src/materials/table.rs` (`assert!(grid >= 2)`,
 `assert_eq!(grid/n)`, `assert_eq!(grid/k)`); wheel `materials/__init__.py`
@@ -125,7 +125,7 @@ in libraries are never correct handling of user error.
 
 ## F5 — `Table` ignores the `k_data` wavelength grid (medium, silent)
 
-**Submitted:** https://github.com/opticsWolf/Navette/pull/14 (2026-12-25). Upstream's docs do say the values are
+**FIXED in 0.13.1:** https://github.com/opticsWolf/Navette/pull/14 (2026-12-25). Upstream's docs do say the values are
 "paired positionally", so this is documented, but the grid is dropped silently.
 
 `navette.materials.evaluate` unpacks `k_data` as `_, kv` and passes only the
@@ -150,3 +150,5 @@ does, or interpolate `k` on its own grid.
   wrong, not upstream's. Audited 0.13.0: Névot–Croce factors and codes 0–4
   unchanged. New there: `roughness_cap` (default 2.0) limits σ to half the
   adjacent film thickness, which this solver does not do.
+- 2026-12-25: F2, F4 and F5 are fixed in navette 0.13.1 (PRs #14 and #15),
+  checked against the PyPI wheel. No open upstream finding remains.

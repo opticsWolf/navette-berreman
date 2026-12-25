@@ -8,7 +8,7 @@ upstream, plus the new tensor layer.
 
 Thin layer over the compiled ``navette._berreman`` materials bindings, which
 are themselves thin adapters over the upstream ``navette`` crate (crates.io,
-0.7.0) free functions — depend, don't port (IMPLEMENTATION_PLAN.md Phase 9).
+0.13) free functions — depend, don't port (IMPLEMENTATION_PLAN.md Phase 9).
 Parameter vocabulary (model names + params keys + defaults) is intentionally
 identical to upstream ``navette.materials.evaluate`` so specs are
 cross-compatible; G14a pins live parity.

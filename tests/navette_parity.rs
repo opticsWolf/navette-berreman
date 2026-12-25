@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! Rust-level parity vs the upstream `navette` crate (crates.io, 0.7.0).
+//! Rust-level parity vs the upstream `navette` crate (crates.io, 0.13).
 //! Python-level companion: tests/test_roughness.py (G5), tests/test_graded.py.
 //!
-//! Audit findings pinned here (Phase 8; verified against the 0.7.0 sources in
+//! Audit findings pinned here (Phase 8; first verified against the 0.7.0 sources in
 //! the pre-downloaded .crate, NOT assumed):
 //!  * `w_function_inner` (codes 0-4) is formula-identical to ours — asserted.
 //!  * `nevot_croce_factors` returns `(f, ga)` with `f = exp(−2·kz1·kz2·σ²)` and
@@ -37,23 +37,11 @@ fn w_parity_with_upstream() {
         c(20.0, -15.0),
     ];
     for t in 0..5 {
-        // Code 1 is constant-limited: upstream hardcodes SQRT3 = 1.73205080757
-        // (11 digits; optics_core.rs:18), so its W_1 differs from full-precision
-        // evaluation at ~1e-13. Ours uses the full literal (more precise); the
-        // Python-level G5 gate (<=1e-9) is unaffected — code 1 dominates its
-        // 2.2e-14 worst row for exactly this reason.
         for q in qs {
             let a = w_function(q, t);
             let b = w_function_inner(q, t);
-            // Truncation error propagates as |q|·|W'|·δs (δs=1.23e-12);
-            // the bound below tracks it with ~5x margin over the grid.
-            let tol = if t == 1 {
-                2e-12 * (1.0 + q.norm() * (1.0 + b.norm()))
-            } else {
-                1e-15
-            };
             assert!(
-                close(a, b, tol),
+                close(a, b, 1e-15),
                 "W mismatch code {t} q={q:?}: ours={a:?} upstream={b:?}"
             );
         }

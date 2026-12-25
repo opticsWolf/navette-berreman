@@ -3,10 +3,9 @@ name = "navette-berreman"
 version = "0.1.0"
 edition = "2024"
 license = "LGPL-3.0-or-later"
-# MSRV floor: edition 2024 (1.85) dominates pyo3/numpy 0.29 (1.83).
-# Upstream navette declares none and rides @stable; this documents the
-# verified floor instead (local build/tests pinned at rustc 1.98.1).
-rust-version = "1.85"
+# MSRV floor: set by navette 0.13 (1.88), above edition 2024 (1.85) and
+# pyo3/numpy 0.29 (1.83).
+rust-version = "1.88"
 
 [lib]
 name = "_berreman"
@@ -17,8 +16,9 @@ num-complex = "0.4"
 # Upstream Navette engine (crates.io): dispersion kernels (materials) + smatrix
 # parity surface. Phase 9 decision: depend, don't port — all kernels incl. the
 # KK trio come from here; tensor assembly is ours (src/materials.rs).
-navette = "0.7.7"
-ndarray = "0.15"
+# ndarray must match the version in navette's public API.
+navette = "0.13.1"
+ndarray = "0.16"
 
 [dependencies.pyo3]
 version = "0.29"

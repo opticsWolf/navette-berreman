@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Dispersion kernels for `navette-berreman`, via the upstream `navette`
-//! crate (crates.io, 0.7.0) — depend, don't port (Phase 9 decision, §9.0).
+//! crate (crates.io, 0.13) — depend, don't port (Phase 9 decision, §9.0).
 //!
 //! Every scalar kernel here is a thin slice-friendly adapter over the
 //! identically-named upstream free function (`navette::materials::*`): same
@@ -10,7 +10,7 @@
 //! `tests/navette_parity.rs` for the executable pins.
 //!
 //! Two deliberate deltas from upstream, both validated here not assumed:
-//!  * `table_nk` validates instead of panicking (upstream `assert!`s on
+//!  * `table_nk` validates instead of panicking (upstream's Rust kernel panics on
 //!    grid length/mismatch) — core never panics; errors become `Err`.
 //!  * Oscillator matrices ride as flat `&[f64]` + width (row-major
 //!    `(N, width)`) instead of `ArrayView2`, so callers never need ndarray.

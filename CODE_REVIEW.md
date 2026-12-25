@@ -545,21 +545,25 @@ solver. They pass after the fixes.
 - **Scalar wavelength:** `linear_optics(eps, wavelengths_nm=600.0)` raised a
   `TypeError`. Fixed.
 
-### Upstream navette 0.13.0
+### Upstream navette 0.13
 
-- Roughness codes 0-5 agree on R and T to 2.2e-14 on lossless films, and code 5
-  to 1.7e-15 on lossy ones. The same holds for 0.7.7.
+Upgraded from 0.7.7 to 0.13.1 on 2026-12-25.
+
+- Roughness codes 0-5 agree on R and T to 1.6e-15 on lossless films, and code 5
+  to 1.4e-15 on lossy ones.
 - 0.13 limits sigma to half the adjacent film thickness by default. This solver
   does not, so films thinner than 2 sigma give different results.
-- **The pinned 0.7.7 has a known error in `n`** for `TaucLorentz`, `CodyLorentz`
-  and `UBF`; its changelog says 0.13.0 corrects it. `CodyLorentz` differs by
-  1.3e-3 in the parity test, so `test_materials.py` passes with 0.7.7 and fails
-  with 0.13.0. Upgrading the pin changes results, and
-  `src/materials.rs` needs porting first (22 compile errors against 0.13.0).
+- **Results changed** for `TaucLorentz`, `CodyLorentz` and `UBF`: 0.13.0 corrects
+  their Kramers-Kronig transform. In three examples n moved by up to 0.015 and k
+  by up to 0.009. All 23 models match the 0.13.1 wheel to 4.4e-16. Parameters
+  fitted with 0.12.3 or earlier need `navette.fit.convert_kk` or a refit.
+- **Correction:** an earlier version of this note said `src/materials.rs` needed
+  porting because of 22 compile errors. All 22 came from `ndarray` 0.15 against
+  navette's 0.16; changing that version was enough.
+- The minimum Rust version is now 1.88, as navette requires.
 
 ### Still open
 
 M8, L1, L2 and L4 to L8, the refactors, and the CI and test-hygiene items in
-section 7. The M3 grid problem is also in navette 0.13.0
-(`NAVETTE_UPSTREAM_REVIEW.md`, F5); fix submitted as
-https://github.com/opticsWolf/Navette/pull/14.
+section 7. The M3 grid problem was also in navette and is fixed in
+0.13.1 (`NAVETTE_UPSTREAM_REVIEW.md`, F5).

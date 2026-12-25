@@ -171,14 +171,14 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
 name = "navette"
-version = "0.7.7"
+version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0ef763d575196814a89ce69bf278673a771740dab6170fa1a8414755f4eaf632"
+checksum = "c90ace500e14d77ccc6f668ba8a07b4c4aab92d92bf634023370031cfead5efc"
 dependencies = [
  "ahash",
  "bytemuck",
  "lru",
- "ndarray 0.15.6",
+ "ndarray 0.16.1",
  "ndarray 0.17.2",
  "num-complex",
  "parking_lot",
@@ -197,7 +197,7 @@ name = "navette-berreman"
 version = "0.1.0"
 dependencies = [
  "navette",
- "ndarray 0.15.6",
+ "ndarray 0.16.1",
  "num-complex",
  "numpy",
  "pyo3",
@@ -206,14 +206,16 @@ dependencies = [
 
 [[package]]
 name = "ndarray"
-version = "0.15.6"
+version = "0.16.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "adb12d4e967ec485a5f71c6311fe28158e9d6f4bc4a447b474184d0f91a8fa32"
+checksum = "882ed72dce9365842bf196bdeedf5055305f11fc8c03dee7bb0194a6cad34841"
 dependencies = [
  "matrixmultiply",
  "num-complex",
  "num-integer",
  "num-traits",
+ "portable-atomic",
+ "portable-atomic-util",
  "rawpointer",
 ]
 
