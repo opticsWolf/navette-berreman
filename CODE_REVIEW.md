@@ -4,8 +4,8 @@
 - **Commit reviewed:** `306bcbe` (branch `main`)
 - **Method:** source reading, CodeRadar (smells, dead code, clones, callers), Clippy
 
-> **Status (2026-12-25, branch `dev`):** H1, H2, H5, H7, M2, M5, M6, M7 and L3
-> are fixed and tested. Section 11 lists the fixes, the checks and what is still
+> **Status (2026-12-25, branch `dev`):** H1, H2, H5, H6, H7, M2, M5, M6, M7 and
+> L3 are fixed and tested. Section 11 lists the fixes, the checks and what is still
 > open. Sections 2 to 10 describe the code as it was at `306bcbe`.
 
 **Confidence**
@@ -317,6 +317,7 @@ argument counts and doc indentation.
 - **M3:** reject mismatched grids, or interpolate?
 - **M4:** is `n` the refractive index, or `sqrt(eps)`?
 - **H6:** negate inside the adapters, or document the reversed sign?
+  (Decided: negated, see section 11.)
 - **H7:** adopt the growing factor with a validity warning, or keep and rename?
 
 ## 10. Second pass: deeper findings
@@ -493,8 +494,8 @@ is `O(x^2)`, as G16a3 itself shows.
 
 ## 11. Fixes on branch `dev` (2026-12-25)
 
-All 28 failure cases in `tests/test_review_regressions.py` were run on the
-unfixed build first and failed, which confirms the findings on the compiled
+All failure cases (28, plus 12 for H6) in `tests/test_review_regressions.py`
+were run on the unfixed build first and failed, which confirms the findings on the compiled
 solver. They pass after the fixes.
 
 | ID | Change |
@@ -502,6 +503,7 @@ solver. They pass after the fixes.
 | H1 | Slices are multiplied in the documented order |
 | H2 | `T` with `exit_eps` uses the solve's own amplitudes; roughness and stability kept |
 | H5 | Three indices corrected; `a1..a8` now shared by both users |
+| H6 | Both converters negated: positive `beta` gives negative `kappa` |
 | H7 | Type 5 averages the interface transfer matrix; warning when R + T > 1.01 |
 | M2 | Non-finite fields count as failed points |
 | M5 | A singular Redheffer inverse fails the point |
@@ -517,6 +519,12 @@ solver. They pass after the fixes.
 - **H5 is inherited:** BerreMueller's `full_berreman.py` has the same three
   indices, plus the known determinant error. It cannot serve as the reference
   for magneto-electric layers; the tests use Maxwell's equations instead.
+- **H6, convention check:** the solver was run first. It is `exp(i(kz - wt))` and
+  gives `Ey/Ex = -i` the larger index for `kappa > 0`. The reference slab is
+  solved numerically from Cho's equations (2), (3) and (6), with no `kappa` or
+  index formula. The old converters matched it in size and had the wrong sign.
+  Results computed with them have rotation and circular dichroism reversed;
+  `kappa` passed directly to `chiral_layer` is unaffected.
 - **H7, mode pairing:** the old anisotropic reflection factor paired modes by
   position, so it depended on how modes happened to be sorted. The averaged
   transfer matrix does not. On a tilted biaxial interface at normal incidence its
@@ -542,6 +550,6 @@ solver. They pass after the fixes.
 
 ### Still open
 
-H3, H4, H6, M1, M3, M4 and M8 (section 9 lists the decisions), L1, L2 and L4 to
+H3, H4, M1, M3, M4 and M8 (section 9 lists the decisions), L1, L2 and L4 to
 L8, the refactors, and the CI and test-hygiene items in section 7. The M1
 docstring is corrected; the README text and the default are unchanged.

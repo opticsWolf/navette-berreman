@@ -480,10 +480,10 @@ pub fn zero_tensor() -> Tensor3 {
 ///
 /// SI definition (e^{-iωt}): D = εE + iξH, B = −iξE + μH, ξ = κ/c₀ (κ
 /// dimensionless). Code units carry impedance-scaled H (h = Z₀H ⇒ D̃ = εE +
-/// iκh, B̃ = μh − iκE, since c₀ε₀Z₀ = 1, c₀μ₀ = Z₀) — and the engine's
-/// (rho, rhop) slots couple with OPPOSITE sign to that derivation (as if
-/// e^{+iωt}; achiral observables can't pin this, chiral ones do — see the
-/// TIME_CONVENTION record on the Task-0 tests below). The RECORDED mapping
+/// iκh, B̃ = μh − iκE, since c₀ε₀Z₀ = 1, c₀μ₀ = Z₀). The engine is
+/// e^{-iωt} too, but this crate uses the OPPOSITE sign of κ, so that κ > 0
+/// raises the index of the state Ey/Ex = −i (achiral observables can't pin
+/// this, chiral ones do — see the Task-0 tests below). The RECORDED mapping
 /// is therefore rho = −iκI₃, rhop = +iκI₃, with eigen-indices n ± κ and
 /// n + κ on the frozen channel-0 = RCP basis.
 ///
@@ -520,11 +520,11 @@ mod tests {
 
     /// Task 0 (Phase 10): Pasteur-Tellegen mapping, RECORDED assignment
     /// rho = -i k I, rhop = +i k I (reciprocal pair, rho = -rhop^T).
-    /// Derivation note (TIME_CONVENTION record): the e^{-iwt} SI Pasteur form
+    /// Derivation note (sign of kappa): the e^{-iwt} SI Pasteur form
     /// D = eE + i x H suggests rho = +i k I, but the operational probe showed
-    /// +i k I pairs q = n+k with F-col1 (Ey/Ex = +i, LCP channel) — i.e. the
-    /// code's (rho, rhop) slots couple with opposite sign to that derivation
-    /// (as if e^{+iwt}; achiral observables can't pin this, chiral ones do).
+    /// +i k I pairs q = n+k with F-col1 (Ey/Ex = +i, LCP channel) — i.e. that
+    /// form has the opposite sign of kappa. The engine itself is e^{-iwt}
+    /// (achiral observables can't pin this, chiral ones do).
     /// The RECORDED mapping below restores the standard n_R = n+k on the
     /// frozen channel-0 = RCP basis (pyllama fresnel_to_fresnel_circ docstring:
     /// J_circ[0,0] = RCP->RCP). Same Delta slots as the MO path validated in

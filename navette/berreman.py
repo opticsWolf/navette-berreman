@@ -763,9 +763,11 @@ def rot_z(eps: np.ndarray, angle_rad: float) -> np.ndarray:
 
 
 # ──────────── Phase 10: chiral media + twist staircase ─────────────────────
-# TIME_CONVENTION record (operational, §10.2): the engine's (rho, rhop) slots
-# couple with opposite sign to the e^{-iwt} SI Pasteur derivation — i.e. as
-# if e^{+iwt} — so the RECORDED Pasteur mapping is rho = -iκI, rhop = +iκI.
+# Convention record: the engine is exp(i(kz - wt)) throughout (Im n > 0
+# absorbs). The Pasteur mapping is rho = -iκI, rhop = +iκI, chosen so that
+# κ > 0 raises the index of the state Ey/Ex = -i (channel 0, "RCP" in the
+# optics naming). Texts that write rho = +iκI in the same time convention
+# attach n+κ to Ey/Ex = +i instead: a different sign of κ, not of time.
 # Pinned by berreman::tests::pasteur_task0_* (spectrum {±(n±κ)} + handedness
 # q = n+κ ↔ F-col0 = RCP channel). Achiral observables cannot pin this;
 # every formula below is written in κ plus this assignment.
@@ -776,9 +778,9 @@ def chiral_layer(n, kappa, thickness_nm, mu=1.0):
     SI definition (e^{-iwt}): ``D = εE + iξH``, ``B = -iξE + μH`` with
     ``ξ = κ/c₀`` (κ dimensionless; Lindell–Sihvola constitutive form).
     Normalization chain: code units carry impedance-scaled H (``h = Z₀H``),
-    so ``D̃ = εE + iκh``, ``B̃ = μh - iκE`` (c₀ε₀Z₀ = 1, c₀μ₀ = Z₀) — and the
-    TIME_CONVENTION record above flips the slots: ``rho = -iκI₃``,
-    ``rhop = +iκI₃``. Eigen-indices ``n ± κ`` with ``n + κ`` on the RCP
+    so ``D̃ = εE + iκh``, ``B̃ = μh - iκE`` (c₀ε₀Z₀ = 1, c₀μ₀ = Z₀). This
+    package uses the opposite sign of κ (convention record above):
+    ``rho = -iκI₃``, ``rhop = +iκI₃``. Eigen-indices ``n ± κ`` with ``n + κ`` on the RCP
     (channel-0) circular basis vector; κ → 0 reduces to an isotropic slab.
 
     Parameters ``n``/``mu`` may be real scalars (positive, finite) or
@@ -839,15 +841,22 @@ def dbf_beta_to_kappa(beta, n, wavelength_nm):
     """Drude–Born–Fedorov β → Pasteur κ (weak-chirality bridge, docs §10.9).
 
     DBF constitutive relations ``D = ε(E + β∇×E)``, ``B = μ(H + β∇×H)``
-    (e^{-iωt}; Cho, arXiv:1501.01078 eqs (2)–(3)) have the EXACT circular
-    eigen-indices ``n± = n/(1 ∓ x)`` with ``x = β·k₀·n`` (derived from
-    plane-wave algebra in §10.9; asymmetric about ``n`` — no single κ
-    matches both).  This helper returns the half-circular-birefringence
-    mapping ``κ_sym = (n⁺−n⁻)/2 = n·x/(1−x²)``, which reproduces the DBF
-    circular birefringence Δn EXACTLY and each absolute index to O(x²)
-    (the mean-index and per-channel-impedance residues are O(x²)/O(x)
-    respectively — documented, see §10.9).  Weak-chirality limit
-    ``κ ≈ β·k₀·n²``.  Inverse: ``kappa_to_dbf_beta``.
+    (e^{-iωt}; Cho, arXiv:1501.01078, eqs (2)–(3)) have the exact circular
+    indices ``n/(1 ∓ x)`` with ``x = β·k₀·n`` (his eq (25)). For β > 0 the
+    LARGER index ``n/(1−x)`` belongs to the wave with ``∇×E = +kE``, i.e.
+    ``Ey/Ex = +i`` for propagation along +z. This package's κ > 0 raises the
+    index of ``Ey/Ex = −i`` (see ``chiral_layer``), so **positive β gives
+    negative κ**:
+
+        ``κ_sym = −n·x/(1−x²)``,  weak-chirality limit ``κ ≈ −β·k₀·n²``.
+
+    It reproduces the DBF circular birefringence exactly, sign included. The
+    mean index does not carry over: DBF has ``n/(1−x²)``, a Pasteur layer
+    built with the same ``n`` has ``n``, an O(β²) difference.
+
+    Valid only off resonance (real ``n > 0``). Near a chiral resonance DBF
+    itself has the wrong dispersion (Cho), whatever β is chosen.
+    Inverse: ``kappa_to_dbf_beta``.
     """
     beta = float(beta)
     n = float(n)
@@ -861,20 +870,20 @@ def dbf_beta_to_kappa(beta, n, wavelength_nm):
     if abs(x) >= 1.0:
         raise ValueError(
             f"dbf_beta_to_kappa: |beta*k0*n|={abs(x):.4g} >= 1 hits the DBF "
-            "eigenvalue pole n+=n/(1-x); DBF itself breaks down there")
+            "eigenvalue pole n/(1-|x|); DBF itself breaks down there")
     if abs(x) >= 0.2:
         warnings.warn(
             f"dbf_beta_to_kappa: |beta*k0*n|={abs(x):.4g} >= 0.2; outside "
             "the natural-media weak-chirality regime (same boundary as "
             "chiral_layer's |kappa| >= 0.2n warning)", stacklevel=2)
-    return n * x / (1.0 - x * x)
+    return -n * x / (1.0 - x * x)
 
 
 def kappa_to_dbf_beta(kappa, n, wavelength_nm):
     """Exact inverse of ``dbf_beta_to_kappa`` (κ_sym ↔ β roundtrip).
 
-    From ``κ/n = x/(1−x²)``: ``x = (√(1+4(κ/n)²) − 1)/(2(κ/n))``,
-    ``β = x/(k₀·n)``.  Requires ``|κ| < n`` (det = n²−κ² > 0).
+    From ``a = −κ/n = x/(1−x²)``: ``x = (√(1+4a²) − 1)/(2a)``,
+    ``β = x/(k₀·n)``; positive κ gives negative β.  Requires ``|κ| < n`` (det = n²−κ² > 0).
     """
     kappa = float(kappa)
     n = float(n)
@@ -888,7 +897,7 @@ def kappa_to_dbf_beta(kappa, n, wavelength_nm):
         raise ValueError(
             f"kappa_to_dbf_beta: |kappa|={abs(kappa):.4g} >= n={n:.4g}; "
             "det = n^2-k^2 <= 0 (singular chiral medium)")
-    a = kappa / n
+    a = -kappa / n
     # x = (sqrt(1+4a^2)-1)/(2a) rationalized: no small-a cancellation
     x = 2.0 * a / (1.0 + np.sqrt(1.0 + 4.0 * a * a)) if a != 0.0 else 0.0
     return x * lam / (2 * np.pi * n)

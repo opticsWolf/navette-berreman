@@ -28,9 +28,9 @@ the cited sources without trusting this document — or our memory.
 
 | item | frozen value | pinned by |
 |---|---|---|
-| time convention | `e^{+iωt}` (Berreman) | solver-wide |
+| time convention | `exp(i(kz−ωt))`; `Im n > 0` absorbs | `test_h6_solver_convention` |
 | (rho, rhop) slots | `rho = −iκI`, `rhop = +iκI` | `pasteur_tensors` + Task-0 tests |
-| eigen-indices | `n± = n ± κ`, `n+κ` on channel-0 = RCP | Task-0 (1e-14) |
+| eigen-indices | `n± = n ± κ`, `n+κ` on channel-0 = RCP (`Ey/Ex = −i`) | Task-0 (1e-14) |
 | trans relations | `t_R = t0·e^{+iD}`, `t_L = t0·e^{−iD}`, `D = k₀κd` | G15b (3.2e-14) |
 | reflection | `Jr[1,0]=Jr[0,1]=r0`, cross-circular 0 | G15b |
 | rotation | `arg(t_R)−arg(t_L) = +k₀κd` | G15c (4.1e-14, exact gate) |
@@ -73,14 +73,19 @@ parameterization (intrinsic impedance independent of chirality).
 
 DBF, e^{−iωt}, absolute ε, μ (relative ε_r, μ_r, n = √(ε_rμ_r)):
 `D = ε(E + β∇×E)`, `B = μ(H + β∇×H)`. Circular eigenwave of helicity s
-(ẑ×v_s = −is·v_s, so ∇×E = s·k·E for a forward wave):
+(ẑ×v_s = −is·v_s, so ∇×E = s·k·E for a forward wave; s = +1 is
+`Ey/Ex = +i`, s = −1 is `Ey/Ex = −i`):
 
 1. Maxwell: `k×E = ωB` → `B = −is(k/ω)E`; `k×H = −ωD` → `D = is(k/ω)H`.
 2. Constitutive → `D = ε(1 + sβk)E`, `B = μ(1 + sβk)H`.
 3. `H = B/(μ(1+sβk)) = −is(k/ω)E/(μ(1+sβk))`; substitute into `D`:
    `is(k/ω)H = (k/ω)²E/(μ(1+sβk)) = ε(1+sβk)E`.
 4. ⇒ **`k_s = k₀·n/(1 − s·x)`**, `x := β·k₀·n` (exact, all orders).
-   The four roots: `±k₀n/(1∓x)` — **asymmetric about n**.
+   The four roots: `±k₀n/(1∓x)` — **asymmetric about n**. This is Cho's
+   eq (25), `ck/ω = ±√(εμ)/(1 ± (ω/c)β√(εμ))`.
+5. **Handedness:** for β > 0 the larger index `n/(1−x)` belongs to s = +1
+   (`Ey/Ex = +i`), while our κ > 0 raises the index of `Ey/Ex = −i`. Hence
+   `κ_sym = −n·x/(1−x²)`: **positive β is negative κ**.
 
 Consequences (all algebra, checkable by hand):
 
@@ -89,9 +94,9 @@ Consequences (all algebra, checkable by hand):
 - **Roundtrip is helicity-blind:** the backward root of helicity s is
   `−k₀n/(1+sx)` (denominator flips!), so forward+backward per helicity
   accumulate `k₀n/(1−sx) + k₀n/(1+sx) = 2k₀n̄` — helicity-blind, and the
-  forward deviation from the mean is exactly `±n·x/(1−x²) = ±κ_sym`.
+  forward deviation from the mean is exactly `s·n·x/(1−x²) = −s·κ_sym`.
   ⇒ a DBF slab factorizes exactly as `A_DBF · diag(e^{+ik₀κ_sym d},
-  e^{−ik₀κ_sym d})` with `A_DBF` helicity-blind.
+  e^{−ik₀κ_sym d})` (channels `Ey/Ex = −i`, `+i`) with `A_DBF` helicity-blind.
 - **Impedance** (for the same eigenwave): `Z_s = E/H =
   is·Z₀√(μ_r/ε_r)·(1−x²)` — ALSO helicity-blind, common O(x²) factor.
   ⇒ DBF and Pasteur slabs agree in **transmission phase structure
@@ -99,24 +104,31 @@ Consequences (all algebra, checkable by hand):
   factor only at O(x²). (This supersedes an earlier working note that
   claimed an O(x) impedance split — that note fumbled the k substitution;
   the derivation above is the corrected, checked one.)
+  **Correction (2026-12-25):** the `(1−x²)` factor is wrong too; the factors
+  cancel and `|Z_s| = Z₀√(μ_r/ε_r)` exactly (`CODE_REVIEW.md` M8, still open
+  in the G16a2 reference). Dividing both ε and μ by `1−x²` and keeping κ_sym
+  gives the whole DBF slab exactly (`test_h6_exact_pasteur_equivalent_of_a_dbf_slab`).
+- **Scope:** off resonance only (real n). Near a chiral resonance DBF lacks
+  the linear crossing at k = 0 that Cho's first-principles theory gives.
 
 ## 5. The two κ choices (why κ_sym is the default)
 
 | choice | κ | Δn vs DBF | absolute n vs DBF |
 |---|---|---|---|
-| `κ_sym` (default) | `n·x/(1−x²)` | **EXACT** | O(x²) each (mean) |
-| `κ_plus` (single-branch) | `n/(1−x) − n` | O(x³) off | `n₊` **EXACT**, `n₋` O(x²) |
+| `κ_sym` (default) | `−n·x/(1−x²)` | **EXACT** | O(x²) each (mean) |
+| `κ_plus` (single-branch) | `−(n/(1−x) − n)` | O(x²) off | larger index **EXACT**, smaller O(x²) |
 
 ORD/CD depend only on Δn ⇒ **κ_sym** is the physically right default;
 `κ_plus` is available for branch-matched studies. Roundtrip inverse
-(closed form): `a := κ/n`, `x = (√(1+4a²) − 1)/(2a)`, `β = x/(k₀n)`.
+(closed form): `a := −κ/n`, `x = (√(1+4a²) − 1)/(2a)`, `β = x/(k₀n)`.
 
 ## 6. The Condon normalization trap (documented, not hidden)
 
 The Wikipedia/Lindell form couples `D` with `−iκ√(εμ)H` (absolute ε,μ ⇒
 coefficient `κn/c₀`) and, with e^{−iωt}, produces eigen-indices
-`n± = √(εμ) ± κ` — our slots carry the OPPOSITE sign (`rho = −iκ`) under
-our e^{+iωt} convention, and the `√(εμ)` factor sits inside their κ
+`n± = √(εμ) ± κ` — our slots carry `rho = −iκ` in the
+same e^{−iωt} convention (which circular state gets `n+κ` depends on each
+text's R/L naming, so check it against `Ey/Ex`), and the `√(εμ)` factor sits inside their κ
 normalization. Resolution (no hardcoded factors from memory):
 
 - **Our κ is *defined* by `n± = n±κ`** — Task-0-pinned, solver-verified.
@@ -138,18 +150,17 @@ normalization. Resolution (no hardcoded factors from memory):
 | G16a | solver `arg(Jt00/Jt11) == k₀·Δn_DBF·d` at ≤1e-13; RHS computed **directly from β** via the §4 formula | ties formula→κ_sym→full-4×4 chain; no κ on the RHS |
 | G16a2 | our κ_sym slab vs hand-built DBF Airy reference `A_DBF·diag(e^{±ik₀κ_sym d})`: \|ΔJ\| = O(x²), constant pinned empirically | independent slab construction (per-channel scalar Airy with DBF's n_s, η_s) |
 | G16a3 | discriminator: with `κ_plus` the arg-diff is off Δn_DBF by `2k₀d·n·x²/(1−x²)` (measured, O(1e-2)) — proves the κ_sym choice is *doing* something | both κ choices through the same solver |
+| H6 tests | solver vs a slab solved numerically from Cho's eqs (2), (3), (6): sign and size of the circular phase difference, and the full Jones matrices of the exact equivalent (`tests/test_review_regressions.py`) | no κ and no index formula in the reference |
 | G16b | β→κ→β roundtrip ≤1e-14 rel (closed-form inverse, incl. κ→0, κ<0) | pure algebra |
-| G16c | weak limit κ ≈ βk₀n², rel err ≤ x²·1.1 | matches the literature linear coefficient |
+| G16c | weak limit κ ≈ −βk₀n², rel err ≤ x²·1.1 | matches the literature linear coefficient |
 | G16d | Condon: γ=0 ⇒ real dtype; κ·λ const as λ≫λ₀ (static-chirality-free, the ω-numerator property stated in the source); R>0 below resonance ⇒ κ>0 ⇒ solver rotation in G15c sense | source-stated limits |
 | G16e | Γ>0 ⇒ complex κ, Im κ>0 ⇒ R-channel damps: arg-ratio == 2k₀Re(κ)d, \|ratio\| == e^{−2k₀Im(κ)d} through the **tensor path** (complex ρ, the documented route for dispersive/lossy chirality) | end-to-end engine check of the §10.9 usage recipe |
 
 ## 8. Open caveats / reviewer checkpoints
 
-1. **DBF k± formula not found verbatim** in a fetched source (Cho's PDF
-   extraction truncates before the dispersion section). The §4 derivation
-   from Cho's *cited* equations (2)–(3) is the substitute — transparent
-   4-line algebra. If a verbatim source surfaces (Jaggard–Mickelson–
-   Papazoglu 1989; Lindell 1994 ch. 3), record it here.
+1. **DBF k± formula: resolved.** It is Cho's eq (25) (arXiv:1501.01078v3).
+   Cho does not say which circular state has which index; §4 step 5 derives
+   it and the H6 tests check it.
 2. **Lindell 1994 book not read directly** — the bi-isotropic form is
    taken from the Wikipedia article quoting it; flag for the reviewer.
 3. **R-unit convention**: documented as fit-parameter (§5 of condon_kappa
@@ -183,6 +194,9 @@ normalization. Resolution (no hardcoded factors from memory):
 
 ## 10. Changelog
 
+- **2026-12-25 (H6):** both converters negated. The earlier version assumed
+  the engine was e^{+iωt} and gave the opposite handedness; G16a missed it
+  because it assumed channel 0 was the larger-index DBF wave.
 - **This session:** literature haul (§3), derivations (§4), κ_sym
   decision (§5), normalization trap documented (§6), helpers implemented
   (`dbf_beta_to_kappa`, `kappa_to_dbf_beta`, `condon_kappa`), gates

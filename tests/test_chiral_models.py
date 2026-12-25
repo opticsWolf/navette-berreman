@@ -11,15 +11,16 @@
 #
 # G16a: DBF circular birefringence reproduced EXACTLY through the solver:
 #       Jt00/Jt11 == exp(i k0 d * Δn_DBF) with RHS straight from beta
-#       (no kappa on that side) + G15b re-pins (t± = t0 e^{±iD}, |t±|=|t0|).
+#       (no kappa on that side; channel 0 = Ey/Ex=-i has the SMALLER DBF index
+#       for beta > 0) + G15b re-pins (t± = t0 e^{±iD}, |t±|=|t0|).
 # G16a2: independent DBF-slab reference J_DBF = A_DBF·diag(e^{±i k0 κ d})
 #       (scalar Airy with DBF's effective n̄ = n/(1−x²), η_eff = (1−x²)/n):
 #       our κ_sym slab matches to the documented O(x²) residue.
-# G16a3: discriminator — with the single-branch κ_plus = n/(1−x)−n instead,
+# G16a3: discriminator — with the single-branch κ_plus = −(n/(1−x)−n) instead,
 #       the rotation is off Δn_DBF by exactly 2k0d·n·x²/(1−x²) (algebra,
 #       exact gate) — proves the κ_sym choice is doing real work.
 # G16b: kappa_to_dbf_beta roundtrip (machine precision, incl. κ→0, κ<0).
-# G16c: weak-chirality limit κ ≈ β·k₀·n² (error ≤ x²·1.1).
+# G16c: weak-chirality limit κ ≈ −β·k₀·n² (error ≤ x²·1.1).
 # G16d: Condon limits — γ=0 real dtype; static limit κ·λ → const (ω-numerator,
 #       no static chirality; property stated in the source); R>0 below
 #       resonance ⇒ κ>0 ⇒ arg(tR)-arg(tL) = +k0κd (G15c sense).
@@ -27,7 +28,7 @@
 #       arg-ratio == 2k0·Re(κ)·d, |ratio| == exp(−2k0·Im(κ)·d), R channel damps.
 # Measured (this session): G16a 3.764e-14; G16a2 sanity 9.875e-16, residue
 # 4.268e-2 (= x²·k₀·d·n mean-index term, 0.0429 predicted); G16a3 offset
-# 0.078737 == algebra EXACTLY; G16b 3.488e-16 (after rationalized inverse);
+# -0.078737 == algebra EXACTLY; G16b 3.488e-16 (after rationalized inverse);
 # G16c 1.0e-4 (= x²); G16d spread 1.5e-5 (= 1/(1−(ω/ω₀)²) at those λ);
 # G16e ln|tL/tR| = 2.3e-3 == 2k₀·Im(κ)·d.
 """Gates G16a-e: Condon ORD + DBF beta<->kappa bridge."""
@@ -63,13 +64,14 @@ for n in (1.0, 1.5):
             for lam in (550.0, 600.0):
                 beta = x / (K0(lam) * n)
                 kap = bl.dbf_beta_to_kappa(beta, n, lam)
-                assert abs(kap - n * x / (1 - x * x)) < 1e-15
+                assert abs(kap + n * x / (1 - x * x)) < 1e-15
                 sol = solve_chiral(n, kap, d, lam)
                 assert sol["n_failed"] == 0
                 ach = solve_achiral(n, d, lam)
                 jt = np.asarray(sol["J_trans_circ"])
                 t0 = np.asarray(ach["J_trans"])[0, 0]
-                d_ind = n / (1 - x) - n / (1 + x)
+                # channel 0 (Ey/Ex = -i) minus channel 1 (Ey/Ex = +i)
+                d_ind = n / (1 + x) - n / (1 - x)
                 ratio = jt[0, 0] / jt[1, 1]
                 worst = max(worst, abs(ratio - np.exp(1j * K0(lam) * d * d_ind)))
                 assert abs(jt[0, 0] - t0 * np.exp(+1j * K0(lam) * kap * d)) \
@@ -132,14 +134,14 @@ print("G16a2 PASS")
 
 # ── G16a3: κ_plus discriminator (exact algebra) ──────────────────────────────
 n, x, lam, d = 1.5, 0.05, 600.0, 1000.0
-kappa_plus = n / (1 - x) - n          # single-branch-exact alternative
+kappa_plus = -(n / (1 - x) - n)       # single-branch-exact alternative
 lay = bl.chiral_layer(n, kappa_plus, d)
 sol = bl.BerremanStack([lay], [lam], [0.0]).solve()
 jt = np.asarray(sol["J_trans_circ"])
 ratio = jt[0, 0] / jt[1, 1]
-d_ind = n / (1 - x) - n / (1 + x)
+d_ind = n / (1 + x) - n / (1 - x)
 offset = np.angle(ratio * np.exp(-1j * K0(lam) * d * d_ind))
-want_off = 2 * K0(lam) * d * n * x * x / (1 - x * x)
+want_off = -2 * K0(lam) * d * n * x * x / (1 - x * x)
 print(f"G16a3 kappa_plus offset: {offset:.6f} vs algebra {want_off:.6f}")
 assert abs(offset - want_off) < 1e-12, "G16a3 discriminator failed"
 print("G16a3 PASS")
@@ -167,7 +169,7 @@ for n in (1.0, 1.5):
         lam = 550.0
         beta = x / (K0(lam) * n)
         kap = bl.dbf_beta_to_kappa(beta, n, lam)
-        lin = beta * K0(lam) * n * n
+        lin = -beta * K0(lam) * n * n
         worst = max(worst, abs(kap - lin) / abs(lin))
 print(f"G16c weak-limit worst rel: {worst:.3e}")
 assert worst < 0.02 * 0.02 * 1.1 + 1e-15, "G16c failed"

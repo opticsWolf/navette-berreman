@@ -167,10 +167,10 @@ Ep, Hp = f["E_p"], f["H_p"]  # complex [n_wl, n_th, n_z, 3]
 ### Chiral media (Pasteur–Tellegen)
 
 SI definition (e^{−iωt}): `D = εE + iξH`, `B = −iξE + μH` with `ξ = κ/c₀`
-(κ dimensionless). Code units carry impedance-scaled H, and the engine's
-slots couple opposite to that derivation (recorded TIME_CONVENTION =
-e^{+iωt}, pinned operationally) — so the mapping is `rho = −iκI₃`,
-`rhop = +iκI₃`, with eigen-indices `n ± κ` (`n + κ` on the RCP channel).
+(κ dimensionless). Code units carry impedance-scaled H. The engine is
+e^{−iωt} as well, but uses the opposite sign of κ: the mapping is
+`rho = −iκI₃`, `rhop = +iκI₃`, with eigen-indices `n ± κ` and `n + κ` on the
+RCP channel (`Ey/Ex = −i`).
 Warns for `|κ| ≥ 0.2n`; `κ² = n²` is singular (NaN + `n_failed`).
 Normal-incidence Pasteur slab: transmission keeps the one-way chiral phase
 (`t_R/L = t₀·e^{±ik₀κd}`), reflection is κ-independent (round-trip
@@ -189,8 +189,12 @@ chol = bl.cholesteric_stack(1.5, 1.7, 350.0, 5)  # 48 slices/pitch
 for the derivations and gate values):
 
 - `dbf_beta_to_kappa(beta, n, wavelength_nm)` — Drude–Born–Fedorov β
-  (`D = ε(E+β∇×E)`) → our κ, reproducing the DBF circular birefringence
-  `Δn = 2βk₀n²/(1−β²k₀²n²)` exactly; `kappa_to_dbf_beta` inverts.
+  (`D = ε(E+β∇×E)`, e^{−iωt}) → our κ, reproducing the DBF circular
+  birefringence `|Δn| = 2|β|k₀n²/(1−β²k₀²n²)` and its handedness exactly.
+  **Positive β gives negative κ** (`κ ≈ −βk₀n²`): DBF raises the index of
+  `Ey/Ex = +i`, our κ that of `Ey/Ex = −i`. (The sign was wrong before the
+  H6 fix, see `CODE_REVIEW.md`.) Off-resonance use only; the mean index
+  differs by O(β²). `kappa_to_dbf_beta` inverts.
 - `condon_kappa(wavelengths_nm, R, lambda0_nm, gamma)` — Condon's
   single-oscillator chirality dispersion `κ(ω) = ωR/(ω₀²−ω²−iωΓ)`
   (Condon–Altar–Eyring 1937; Lindell 1994 form), returned in our

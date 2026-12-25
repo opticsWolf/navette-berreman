@@ -3799,6 +3799,8 @@ TASK-0 OUTCOME (as run — the ansatz sign did NOT survive contact):
 step-2 protocol BOTH signs flipped: RECORDED mapping `rho = −iκI`,
 `rhop = +iκI`, TIME_CONVENTION = e^{+iωt} (code slots couple opposite to the
 e^{−iωt} SI derivation; achiral observables can't see this, chiral ones do).
+(Correction 2026-12-25: the engine is e^{−iωt}; the flip is a sign-of-κ /
+R-L naming choice, not a time convention. See CODE_REVIEW.md H6.)
 This restores the standard n_R = n+κ on the frozen channel-0 = RCP basis
 (pyllama `fresnel_to_fresnel_circ` docstring: J_circ[0,0] = RCP→RCP).
 Pinned by `berreman::tests::pasteur_task0_normal_spectrum_and_handedness`
@@ -4057,7 +4059,8 @@ no verbatim source found — recorded as reviewer checkpoint).
 
 **API (all in `navette/berreman.py`):**
 - `dbf_beta_to_kappa(beta, n, wavelength_nm)` — returns the
-  half-circular-birefringence κ_sym `= n·x/(1−x²)`: reproduces the DBF
+  half-circular-birefringence κ_sym `= −n·x/(1−x²)` (sign corrected
+  2026-12-25, CODE_REVIEW.md H6): reproduces the DBF
   circular birefringence Δn **exactly**, each absolute index to O(x²);
   hard error at |x| ≥ 1 (DBF pole), warn at |x| ≥ 0.2 (same regime
   boundary as `chiral_layer`).

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Regression tests for the CODE_REVIEW.md findings (H1, H2, H5, H7, M2, M6, M7).
+"""Regression tests for the CODE_REVIEW.md findings (H1, H2, H5, H6, H7, M2, M6, M7).
 
 Every expected value is derived here from first principles (Maxwell's
 equations, conservation laws, an explicit matrix product) and never from the
@@ -298,3 +298,94 @@ def test_m6_slice_count_must_match_leading_axis():
     with pytest.raises(ValueError, match="n_slices"):
         bl.mueller_from_diff_stack_product(v, v, w, w, 6)
     assert bl.mueller_from_diff_stack_product(v, v, w, w, 4).shape == (6, 4, 4)
+
+
+# -- H6: Drude-Born-Fedorov beta <-> Pasteur kappa ----------------------------
+
+RIGHT, LEFT = np.array([1, -1j]), np.array([1, 1j])  # Ey/Ex = -i, +i
+
+
+def dbf_jones(n, beta, d, wl, n_in=1.0, n_out=1.0, mu=1.0):
+    """(J_refl, J_trans) of a DBF slab at normal incidence, from the equations
+    themselves (Cho, arXiv:1501.01078, eqs (2), (3) and (6), exp(-i w t)):
+
+        D = eps (E + beta curl E),    curl E = +i k0 B,
+        B = mu (H + beta curl H),     curl H = -i k0 D.
+
+    The curls are solved for numerically. No kappa, no eigen-index formula."""
+    k0, eps = 2 * np.pi / wl, n * n / mu
+    curls = np.linalg.solve(
+        np.array([[1, -1j * k0 * mu * beta], [1j * k0 * eps * beta, 1]]),
+        np.array([[0, 1j * k0 * mu], [-1j * k0 * eps, 0]]))
+    # curl F = (-dFy/dz, dFx/dz, 0) for fields that depend on z only.
+    rot = np.array([[0, 1], [-1, 0]])            # (curl_x, curl_y) -> dF/dz
+    prop = expm(d * np.kron(curls, rot))         # on (Ex, Ey, Hx, Hy)
+    to_psi = np.zeros((4, 4))                    # -> (Ex, Hy, Ey, -Hx)
+    to_psi[0, 0] = to_psi[1, 3] = to_psi[2, 1] = 1.0
+    to_psi[3, 2] = -1.0
+    prop = to_psi @ prop @ to_psi.T
+    m = np.linalg.solve(half_space(n_out, 0.0), prop @ half_space(n_in, 0.0))
+    refl = -np.linalg.solve(m[2:, 2:], m[2:, :2])
+    return refl, m[:2, :2] + m[:2, 2:] @ refl
+
+
+def circular_phase(j):
+    """arg(t for Ey/Ex = +i) - arg(t for Ey/Ex = -i); both must be pure."""
+    t = []
+    for state in (LEFT, RIGHT):
+        out = j @ state
+        np.testing.assert_allclose(out, out[0] * state, atol=1e-12)
+        t.append(out[0])
+    return np.angle(t[0] / t[1])
+
+
+def test_h6_solver_convention():
+    """exp(i(kz - wt)): phase grows with depth and Im(n) > 0 absorbs. For
+    kappa > 0 the state Ey/Ex = -i sees n + kappa, Ey/Ex = +i sees n - kappa."""
+    wl, d, n = 600.0, 100.0, 1.5
+    k0 = 2 * np.pi / wl
+
+    def trans(layer):
+        return np.asarray(bl.BerremanStack([layer], [wl], [0.0], n_entry=n, n_exit=n)
+                          .solve()["J_trans"])
+
+    np.testing.assert_allclose(trans(bl.Layer(n * n * I3, d)),
+                               np.exp(1j * k0 * n * d) * np.eye(2), atol=1e-12)
+    assert abs(trans(bl.Layer((n + 0.1j) ** 2 * I3, d))[0, 0]) < 0.95
+    kappa = 0.05
+    j = trans(bl.chiral_layer(n, kappa, d))
+    np.testing.assert_allclose(j @ RIGHT, np.exp(1j * k0 * (n + kappa) * d) * RIGHT,
+                               atol=1e-12)
+    np.testing.assert_allclose(j @ LEFT, np.exp(1j * k0 * (n - kappa) * d) * LEFT,
+                               atol=1e-12)
+
+
+@pytest.mark.parametrize("x", [-0.1, -0.01, 0.01, 0.1])
+@pytest.mark.parametrize("n", [1.0, 1.5])
+def test_h6_adapter_has_the_dbf_handedness(n, x):
+    wl, d = 600.0, 500.0
+    beta = x * wl / (2 * np.pi * n)
+    want = circular_phase(dbf_jones(n, beta, d, wl)[1])
+    assert np.sign(want) == np.sign(beta)  # beta > 0: larger index for +i
+    kappa = bl.dbf_beta_to_kappa(beta, n, wl)
+    res = bl.BerremanStack([bl.chiral_layer(n, kappa, d)], [wl], [0.0]).solve()
+    got = circular_phase(np.asarray(res["J_trans"]))
+    np.testing.assert_allclose(got, want, atol=1e-12)
+    np.testing.assert_allclose(bl.kappa_to_dbf_beta(kappa, n, wl), beta, rtol=1e-13)
+
+
+@pytest.mark.parametrize("x", [-0.1, 0.1])
+@pytest.mark.parametrize("mu", [1.0, 1.3])
+def test_h6_exact_pasteur_equivalent_of_a_dbf_slab(x, mu):
+    """With eps and mu both divided by 1 - x^2, the adapter's kappa gives the
+    whole DBF slab (reflection and transmission), not only its rotation."""
+    n, wl, d, n_out = 1.5, 600.0, 500.0, 1.45
+    beta = x * wl / (2 * np.pi * n)
+    kappa = bl.dbf_beta_to_kappa(beta, n, wl)
+    s = 1 - x * x
+    layer = bl.Layer(n * n / mu / s * I3, d, rho=-1j * kappa * I3,
+                     rhop=1j * kappa * I3, mu=mu / s * I3)
+    res = bl.BerremanStack([layer], [wl], [0.0], n_exit=n_out).solve()
+    refl, trans = dbf_jones(n, beta, d, wl, n_out=n_out, mu=mu)
+    np.testing.assert_allclose(res["J_trans"], trans, atol=1e-12)
+    np.testing.assert_allclose(res["J_refl"], refl, atol=1e-12)
