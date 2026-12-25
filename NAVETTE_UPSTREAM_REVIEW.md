@@ -147,6 +147,20 @@ does, or interpolate `k` on its own grid.
 `eu <= 0` check, so `Eu = 0` misses the intended `ValueError`. Present in 0.13.1;
 the Rust evaluator checks first. No wrong numbers.
 
+## F7 — Urbach models accept a negative `Eu` (medium)
+
+**Submitted:** https://github.com/opticsWolf/Navette/pull/18 (2026-12-25).
+
+`CauchyUrbach`, `SellmeierUrbach` and `CodyLorentz` return a tail that grows
+exponentially below the gap when `Eu < 0`, with no error. In 0.13.1, `CauchyUrbach`
+with `Eu = -0.1` and a 400 nm gap gives k = 2156 at 900 nm. The PR raises
+`ValueError`; `Eu = 0` still means no tail.
+
+**Still open here.** `src/materials.rs` calls the same navette functions, so this
+solver has the problem too. Upgrading to a release with the PR fixes only
+`CodyLorentz`. `cauchy_urbach_nk` and `sellmeier_urbach_nk` return no `Result`, so
+our wrappers must also call `navette::materials::common::urbach_energy_check`.
+
 ## Reproducibility
 
 - Crate source: `navette` 0.7.0 from crates.io (static CDN), rustc 1.98.1.
@@ -162,3 +176,5 @@ the Rust evaluator checks first. No wrong numbers.
   checked against the PyPI wheel.
 - 2026-12-25: F6 added. It was fixed here as L3 (`CODE_REVIEW.md`) but had not
   been checked upstream, so an earlier "no open finding" entry was wrong.
+- 2026-12-25: F7 added (PR #18). Not fixed here yet; two of the three models
+  need a change in `src/materials.rs` as well as the upgrade.
