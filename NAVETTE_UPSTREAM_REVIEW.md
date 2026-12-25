@@ -139,6 +139,14 @@ gives `k(600) = 0.2`; interpolating on its own grid gives 0.25.
 **Suggested fix:** raise `ValueError` when the grids differ, as this package now
 does, or interpolate `k` on its own grid.
 
+## F6 — `UBF` with `Eu = 0` raises `ZeroDivisionError` (low)
+
+**Submitted:** https://github.com/opticsWolf/Navette/pull/17 (2026-12-25).
+
+`_ubf_array` in `materials/__init__.py` computes `1.0 / eu` before the
+`eu <= 0` check, so `Eu = 0` misses the intended `ValueError`. Present in 0.13.1;
+the Rust evaluator checks first. No wrong numbers.
+
 ## Reproducibility
 
 - Crate source: `navette` 0.7.0 from crates.io (static CDN), rustc 1.98.1.
@@ -151,4 +159,6 @@ does, or interpolate `k` on its own grid.
   unchanged. New there: `roughness_cap` (default 2.0) limits σ to half the
   adjacent film thickness, which this solver does not do.
 - 2026-12-25: F2, F4 and F5 are fixed in navette 0.13.1 (PRs #14 and #15),
-  checked against the PyPI wheel. No open upstream finding remains.
+  checked against the PyPI wheel.
+- 2026-12-25: F6 added. It was fixed here as L3 (`CODE_REVIEW.md`) but had not
+  been checked upstream, so an earlier "no open finding" entry was wrong.
