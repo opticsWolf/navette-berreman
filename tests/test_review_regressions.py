@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Regression tests for the CODE_REVIEW.md findings (H1, H2, H5, H6, H7, M2, M6, M7).
+"""Regression tests for the CODE_REVIEW.md findings (H1-H7, M1-M4, M6, M7).
 
 Every expected value is derived here from first principles (Maxwell's
 equations, conservation laws, an explicit matrix product) and never from the
@@ -389,3 +389,109 @@ def test_h6_exact_pasteur_equivalent_of_a_dbf_slab(x, mu):
     refl, trans = dbf_jones(n, beta, d, wl, n_out=n_out, mu=mu)
     np.testing.assert_allclose(res["J_trans"], trans, atol=1e-12)
     np.testing.assert_allclose(res["J_refl"], refl, atol=1e-12)
+
+
+# -- H3: transmitted polarisation outputs with an anisotropic exit ------------
+
+@pytest.mark.parametrize("method", ["scattering", "transfer", "exponential"])
+def test_h3_exit_eps_has_no_transmitted_mueller_matrix(method):
+    eps = bl.rot_z(np.diag([2.1, 2.7, 2.1]).astype(complex), 0.6)
+    res = bl.BerremanStack([bl.Layer(2.25 * I3, 100.0)], [500.0, 600.0], [0.0, 30.0],
+                           exit_eps=eps, method=method).solve()
+    assert res["n_failed"] == 0
+    assert np.all(res["power_method"] == "flux")
+    assert np.isnan(res["M_trans"]).all()
+    assert np.isnan(res["J_trans_circ"].real).all()
+    assert np.isnan(res["J_trans_circ"].imag).all()
+    for key in ("R", "T", "J_refl", "J_trans", "J_refl_circ", "M_refl"):
+        assert np.isfinite(res[key]).all(), key
+    # Metrics derived from M_trans must not turn NaN into a number.
+    for metric in (bl.depolarization_index, bl.diattenuation, bl.polarizance,
+                   bl.circular_dichroism):
+        assert np.isnan(metric(res["M_trans"])).all(), metric.__name__
+    cloude = bl.cloude(res["M_trans"])
+    assert np.isnan(cloude["lambda"]).all() and np.isnan(cloude["entropy"]).all()
+
+
+def test_h3_scalar_exit_keeps_the_transmitted_mueller_matrix():
+    res = bl.BerremanStack([bl.Layer(2.25 * I3, 100.0)], [500.0], [30.0],
+                           n_exit=1.5).solve()
+    assert np.isfinite(res["M_trans"]).all()
+    assert np.isfinite(res["J_trans_circ"]).all()
+
+
+# -- H4: transmitted power into an absorbing exit -----------------------------
+
+@pytest.mark.parametrize("method", ["scattering", "transfer", "exponential"])
+@pytest.mark.parametrize("n_exit", [1.0 + 1.0j, 0.2 + 3.0j, 1.5])
+def test_h4_absorbing_exit_conserves_energy(n_exit, method):
+    """The stack is lossless, so all light that is not reflected crosses the
+    last interface: R + T = 1 for each input, however absorbing the exit is."""
+    eps = bl.rot_axis([1.0, 2.0, 0.5], 0.7, np.diag([2.2, 2.9, 2.5]).astype(complex))
+    args = dict(wavelengths_nm=[550.0], angles=[0.0, 40.0, 60.0, 80.0], method=method)
+    res = bl.BerremanStack([bl.Layer(eps, 180.0)], n_exit=n_exit, **args).solve()
+    np.testing.assert_allclose(totals_per_input(res), 1.0, atol=1e-11)
+    aniso = bl.BerremanStack([bl.Layer(eps, 180.0)], exit_eps=n_exit**2 * I3,
+                             **args).solve()
+    np.testing.assert_allclose(res["T"].sum(axis=-2),
+                               np.diagonal(aniso["T"], axis1=-2, axis2=-1), atol=1e-11)
+
+
+def totals_per_input(res):
+    return np.asarray(res["R"]).sum(axis=-2) + np.asarray(res["T"]).sum(axis=-2)
+
+
+# -- M1: linear_optics units and sign -----------------------------------------
+
+def test_m1_linear_optics_matches_bulk_differential_after_conversion():
+    eps = np.diag([(1.5 + 0.02j) ** 2, (1.6 + 0.05j) ** 2, 2.25])
+    wl = 600.0
+    lo = bl.linear_optics(eps, [wl], length_over_c=1 / 299792458e9)
+    bd = bl.bulk_differential(eps[None], Z3[None], Z3[None], I3[None],
+                              np.array([wl]), np.array([10.0]))
+    assert abs(lo["lb"][0]) > 1e-4 and abs(lo["ld"][0]) > 1e-4
+    np.testing.assert_allclose([-lo["lb"][0], -lo["lbp"][0]], bd["b"][0, :2], atol=1e-12)
+    np.testing.assert_allclose([-lo["ld"][0], -lo["ldp"][0]], bd["d"][0, :2], atol=1e-12)
+    raw = bl.linear_optics(eps, [wl])
+    np.testing.assert_allclose(raw["ld"], lo["ld"] * 299792458e9, rtol=1e-12)
+
+
+# -- M3: Table grids must match -----------------------------------------------
+
+def test_m3_table_rejects_mismatched_grids():
+    from navette import berreman_materials as mm
+
+    def table(k_grid):
+        return mm.evaluate({"model": "Table", "params": {
+            "n_data": ([400.0, 600.0, 800.0], [1.6, 1.5, 1.4]),
+            "k_data": (k_grid, [0.3, 0.2, 0.1])}}, np.array([600.0]))
+
+    np.testing.assert_allclose(table([400.0, 600.0, 800.0]), 1.5 + 0.2j)
+    np.testing.assert_allclose(table(np.float32([400.0, 600.0, 800.0])), 1.5 + 0.2j)
+    with pytest.raises(ValueError, match="k_data"):
+        table([500.0, 700.0, 900.0])
+    with pytest.raises(ValueError, match="k_data"):
+        table([400.0, 800.0])
+
+
+# -- M4: n is the refractive index of a magnetic chiral layer -----------------
+
+@pytest.mark.parametrize("mu", [0.8, 1.0, 1.7])
+def test_m4_chiral_layer_indices_are_n_plus_minus_kappa(mu):
+    n, kappa, d, wl = 1.5, 0.05, 400.0, 600.0
+    lay = bl.chiral_layer(n, kappa, d, mu=mu)
+    q = np.linalg.eigvals(maxwell_delta(lay.eps, lay.rho, lay.rhop, lay.mu, 0.0))
+    np.testing.assert_allclose(np.sort(q.real), [-n - kappa, -n + kappa,
+                                                 n - kappa, n + kappa], atol=1e-12)
+    # Same through the solver: a matched, reflection-free slab only adds phase.
+    refl, trans = reference_jones([(n * n / mu * I3, -1j * kappa * I3,
+                                    1j * kappa * I3, mu * I3, d)], wl, 0.0, 1.0, 1.0)
+    res = bl.BerremanStack([lay], [wl], [0.0]).solve()
+    np.testing.assert_allclose(res["J_refl"], refl, atol=1e-12)
+    np.testing.assert_allclose(res["J_trans"], trans, atol=1e-12)
+
+
+@pytest.mark.filterwarnings("ignore:chiral_layer")
+def test_m4_singular_point_is_kappa_equal_n():
+    lay = bl.chiral_layer(1.5, 1.5, 400.0, mu=2.0)
+    assert abs(lay.eps[2, 2] * lay.mu[2, 2] - lay.rho[2, 2] * lay.rhop[2, 2]) < 1e-14

@@ -4,8 +4,8 @@
 - **Commit reviewed:** `306bcbe` (branch `main`)
 - **Method:** source reading, CodeRadar (smells, dead code, clones, callers), Clippy
 
-> **Status (2026-12-25, branch `dev`):** H1, H2, H5, H6, H7, M2, M5, M6, M7 and
-> L3 are fixed and tested. Section 11 lists the fixes, the checks and what is still
+> **Status (2026-12-25, branch `dev`):** H1 to H7, M1 to M7 and L3 are fixed
+> and tested. Section 11 lists the fixes, the checks and what is still
 > open. Sections 2 to 10 describe the code as it was at `306bcbe`.
 
 **Confidence**
@@ -313,9 +313,13 @@ argument counts and doc indentation.
 ## 9. Decisions needed
 
 - **H3:** return NaN, or add a well-defined transmitted-field output?
+  (Decided: NaN. A field output can follow under a new name if needed.)
 - **H4:** correct the physics, or keep pyllama parity and document it?
+  (Decided: corrected, and recorded in the README as a deviation.)
 - **M3:** reject mismatched grids, or interpolate?
+  (Decided: reject.)
 - **M4:** is `n` the refractive index, or `sqrt(eps)`?
+  (Decided: the refractive index.)
 - **H6:** negate inside the adapters, or document the reversed sign?
   (Decided: negated, see section 11.)
 - **H7:** adopt the growing factor with a validity warning, or keep and rename?
@@ -494,7 +498,7 @@ is `O(x^2)`, as G16a3 itself shows.
 
 ## 11. Fixes on branch `dev` (2026-12-25)
 
-All failure cases (28, plus 12 for H6) in `tests/test_review_regressions.py`
+All failure cases (28, plus 12 for H6 and 13 for H3, H4, M3 and M4) in `tests/test_review_regressions.py`
 were run on the unfixed build first and failed, which confirms the findings on the compiled
 solver. They pass after the fixes.
 
@@ -502,10 +506,15 @@ solver. They pass after the fixes.
 |----|--------|
 | H1 | Slices are multiplied in the documented order |
 | H2 | `T` with `exit_eps` uses the solve's own amplitudes; roughness and stability kept |
+| H3 | `J_trans_circ` and `M_trans` are NaN with `exit_eps`; not counted in `n_failed` |
+| H4 | `T` uses the flux ratio of each polarisation; lossless stacks give R + T = 1 into any exit |
 | H5 | Three indices corrected; `a1..a8` now shared by both users |
 | H6 | Both converters negated: positive `beta` gives negative `kappa` |
 | H7 | Type 5 averages the interface transfer matrix; warning when R + T > 1.01 |
+| M1 | Default kept for BerreMueller parity; README gives units, sign and conversion |
 | M2 | Non-finite fields count as failed points |
+| M3 | `Table` raises `ValueError` if the `n_data` and `k_data` grids differ |
+| M4 | `chiral_layer` uses `eps = n^2/mu`, so indices are `n +/- kappa` for any `mu` |
 | M5 | A singular Redheffer inverse fails the point |
 | M6 | `n_slices` must match the leading axis |
 | M7 | Evanescent modes are split by the sign of `Im(q)` |
@@ -550,6 +559,7 @@ solver. They pass after the fixes.
 
 ### Still open
 
-H3, H4, M1, M3, M4 and M8 (section 9 lists the decisions), L1, L2 and L4 to
-L8, the refactors, and the CI and test-hygiene items in section 7. The M1
-docstring is corrected; the README text and the default are unchanged.
+M8, L1, L2 and L4 to L8, the refactors, and the CI and test-hygiene items in
+section 7. The M3 grid problem is also in navette 0.13.0
+(`NAVETTE_UPSTREAM_REVIEW.md`, F5); fix submitted as
+https://github.com/opticsWolf/Navette/pull/14.

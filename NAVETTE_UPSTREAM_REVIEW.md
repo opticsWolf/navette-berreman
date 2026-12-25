@@ -49,6 +49,8 @@ Re-checked against 0.13.0: `nevot_croce_factors` is unchanged.
 
 ## F2 — Truncated `SQRT3` literal caps code-1 precision (trivial fix)
 
+**Submitted:** https://github.com/opticsWolf/Navette/pull/15 (2026-12-25).
+
 **Location:** `optics_core.rs:18`: `pub const SQRT3: f64 = 1.73205080757;`
 (11 digits; true value 1.7320508075688772…, relative error 7e-13).
 
@@ -100,6 +102,8 @@ reverberation in the film. With F1 withdrawn, R and T agree with upstream to
 
 ## F4 — `table_nk` panics across PyO3 on malformed input (low, robustness)
 
+**Submitted:** https://github.com/opticsWolf/Navette/pull/14 (2026-12-25).
+
 **Location:** crate `src/materials/table.rs` (`assert!(grid >= 2)`,
 `assert_eq!(grid/n)`, `assert_eq!(grid/k)`); wheel `materials/__init__.py`
 passes `n_data`/`k_data` through without length validation.
@@ -118,6 +122,22 @@ impact; pure API hygiene.
 
 **Severity: low.** Only reachable with malformed caller input, but panics
 in libraries are never correct handling of user error.
+
+## F5 — `Table` ignores the `k_data` wavelength grid (medium, silent)
+
+**Submitted:** https://github.com/opticsWolf/Navette/pull/14 (2026-12-25). Upstream's docs do say the values are
+"paired positionally", so this is documented, but the grid is dropped silently.
+
+`navette.materials.evaluate` unpacks `k_data` as `_, kv` and passes only the
+values on, so `k` is evaluated on the `n_data` grid. If the two grids have the
+same length but different wavelengths, `k` lands on the wrong wavelengths with
+no error. Present in 0.7.7 and 0.13.0 (`materials/__init__.py`).
+
+Example: `n_data` at 400/600/800 nm and `k_data` = 0.3/0.2/0.1 at 500/700/900 nm
+gives `k(600) = 0.2`; interpolating on its own grid gives 0.25.
+
+**Suggested fix:** raise `ValueError` when the grids differ, as this package now
+does, or interpolate `k` on its own grid.
 
 ## Reproducibility
 

@@ -128,7 +128,11 @@ with Berreman4x4 (whose Jones reflection matches to 7e-16). Amplitude Jones
 works in all three methods; transmitted *power* uses Poynting-flux ratios
 over the exit eigenmodes (`power_method` reports `"flux"` vs
 `"jones_factor"`, and transmitted `T` is diagonal-only: no (p,s)-projected
-cross power in a mode-resolved basis). `exit_eps` and non-unity `n_exit` are
+cross power in a mode-resolved basis). `J_trans` holds exit-eigenmode
+amplitudes, whose phase and normalisation are arbitrary, so `J_trans_circ` and
+`M_trans` (and any metric derived from it) are **NaN** when `power_method` is
+`"flux"`. These NaNs do not count in `n_failed`. For an isotropic exit, use
+`n_exit`: it gives every output. `exit_eps` and non-unity `n_exit` are
 mutually exclusive. Like B44, there is no scalar power-correction factor for
 anisotropic backs — `factor` stays informational.
 
@@ -170,7 +174,8 @@ SI definition (e^{−iωt}): `D = εE + iξH`, `B = −iξE + μH` with `ξ = κ
 (κ dimensionless). Code units carry impedance-scaled H. The engine is
 e^{−iωt} as well, but uses the opposite sign of κ: the mapping is
 `rho = −iκI₃`, `rhop = +iκI₃`, with eigen-indices `n ± κ` and `n + κ` on the
-RCP channel (`Ey/Ex = −i`).
+RCP channel (`Ey/Ex = −i`). `n` is the refractive index: `chiral_layer` sets
+`ε = n²/μ`.
 Warns for `|κ| ≥ 0.2n`; `κ² = n²` is singular (NaN + `n_failed`).
 Normal-incidence Pasteur slab: transmission keeps the one-way chiral phase
 (`t_R/L = t₀·e^{±ik₀κd}`), reflection is κ-independent (round-trip
@@ -207,7 +212,12 @@ Material-level forward model (Phase 11): the *differential Mueller-matrix
 formalism* — `dM/dz = H·M`, `M = exp(−absorbance·L)·expm(H·L)` for a
 homogeneous element — plus Brown's (1999, DOI 10.1117/12.366361) polarizance
 parameters, matched to live BerreMueller's POLARIZANCE model (the SI of
-arXiv:2208.14461). Two routes produce the same per-unit-length differentials:
+arXiv:2208.14461). Two routes produce the differentials. They use **different
+units and signs**: `linear_optics` keeps BerreMueller's raw numbers (per second
+by default, for `M = expm(−L·D)`), while `bulk_differential` returns per-nm
+values with the sign `mueller_from_diff` expects. For per-nm differentials, use
+`bulk_differential`. To convert `linear_optics`, pass `length_over_c=1/299792458e9`
+and negate `lb`, `lbp`, `ld` and `ldp`.
 
 ```python
 lo = bl.linear_optics(eps, wavelengths_nm=WL)   # Route A: live-compatible
@@ -341,8 +351,10 @@ Route-2 limitations (each surfaced, none silent):
 because the upstream wheel already owns `navette.materials` in the merged
 namespace. `evaluate_tensor` builds birefringent `diag(n̂²)` stacks
 (isotropic / uniaxial / biaxial + optional `R eps Rᵀ` rotation) for
-`bl.Layer`; EMA mixes per axis. One deliberate delta: malformed `Table`
-input raises `ValueError` here instead of upstream's `PanicException`.
+`bl.Layer`; EMA mixes per axis. Two deliberate deltas: malformed `Table`
+input raises `ValueError` here instead of upstream's `PanicException`, and so
+do `n_data` and `k_data` on different wavelength grids, where upstream silently
+puts `k` on the `n` grid.
 
 ```python
 from navette import berreman_materials as mm
@@ -357,7 +369,8 @@ out = bl.BerremanStack([lyr], wavelengths, angles).solve()
 
 * Field 4-vector ψ = [Eₓ, H_y, E_y, −Hₓ]; eigenvectors form the columns of `P`,
   propagation `Q = diag(exp(i·k₀·q·d))`.
-* `Kx = n_entry·sin θ_in`; `R = |J_refl|²`, `T = (Kz_exit/Kz_entry)·|J_trans|²`.
+* `Kx = n_entry·sin θ_in`; `R = |J_refl|²`, `T[i,k] = (F_exit[i]/F_entry[k])·|J_trans[i,k]|²`
+  with `F` the z-flux of a unit p or s wave (see the deviations below).
 * Circular basis: `J_refl_c = B⁻¹·J_refl·F`, `J_trans_c = F⁻¹·J_trans·F` with
   `F = [[1,1],[−i,i]]`, `B = [[1,1],[i,−i]]`.
 * Isotropic layers are routed through the analytic half-space basis to avoid the
@@ -387,6 +400,13 @@ has `mu[2,1]`, `rho[2,1]`), and row 1 is `Dₓ`, which couples to `H_z` through
 `rho[0,2]` (the source has `rhop[0,2]`). They matter for tilted anisotropic
 chiral or magneto-electric layers. `tests/test_review_regressions.py` checks
 the result against Maxwell's equations.
+
+**Transmitted power into an absorbing exit.** pyllama scales both polarisations
+by `Re(Kz_exit/Kz_entry)`. That is right for s, but p-polarised flux goes as
+`Re(n*·cos θ)`, not `Re(n·cos θ)`. This port uses the flux ratio of each
+polarisation, so a lossless stack gives `R + T = 1` for any exit index and
+`n_exit` agrees with `exit_eps`. Example: into `n_exit = 1+1i` at 60°, pyllama's
+`T_p` is 31% too low. Lossless exits and normal incidence are unaffected.
 
 ## Validation
 

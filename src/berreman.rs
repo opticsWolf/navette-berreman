@@ -502,11 +502,12 @@ pub fn pasteur_tensors(n: f64, kappa: f64, mu: f64) -> Result<[Tensor3; 4], Stri
     if !mu.is_finite() || mu <= 0.0 {
         return Err(format!("mu must be finite and > 0, got {mu}"));
     }
-    let n2 = c(n * n, 0.0);
+    // n is the refractive index sqrt(eps·mu), so the modes are n ± κ for any mu.
+    let e = c(n * n / mu, 0.0);
     let ik = c(0.0, kappa);
     let mu_t = diag_eps(c(mu, 0.0), c(mu, 0.0), c(mu, 0.0));
     Ok([
-        diag_eps(n2, n2, n2),          // eps = n² I
+        diag_eps(e, e, e),             // eps = (n²/μ) I
         diag_eps(-ik, -ik, -ik),       // rho  = -iκ I
         diag_eps(ik, ik, ik),          // rhop = +iκ I
         mu_t,                          // mu   = μ I
@@ -742,7 +743,8 @@ mod pasteur_helper_tests {
             }
         }
         // mu != 1 propagates
-        let [.., mu2] = pasteur_tensors(1.5, 0.05, 1.2).expect("pasteur");
+        let [eps2, _, _, mu2] = pasteur_tensors(1.5, 0.05, 1.2).expect("pasteur");
+        assert!((eps2[0][0] * mu2[0][0] - c(2.25, 0.0)).norm() < 1e-15);
         assert_eq!(mu2[0][0], c(1.2, 0.0));
         // guards: invalid inputs must Err, not panic (core contract).
         // NOTE: |kappa| >= n is deliberately NOT an error — det-singular

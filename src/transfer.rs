@@ -383,14 +383,16 @@ pub fn fresnel_from_scattering(sm: &Mat4) -> Jones {
 // ───────────────────────── observables ──────────────────────────────────
 
 /// Reflectance / transmittance 2x2 power matrices from a Jones pair.
-/// `factor = Kz_exit / Kz_entry`.
-pub fn refl_trans_power(j: &Jones, factor: f64) -> (Mat2, Mat2) {
+/// `flux_out[i] / flux_in[k]` is the z-flux of a unit exit mode i over that of a
+/// unit incident mode k. p carries Re(n*·cosθ) and s carries Re(n·cosθ), so the
+/// two differ in an absorbing exit at oblique incidence.
+pub fn refl_trans_power(j: &Jones, flux_in: &[f64; 2], flux_out: &[f64; 2]) -> (Mat2, Mat2) {
     let mut r = [[czero(); 2]; 2];
     let mut t = [[czero(); 2]; 2];
     for i in 0..2 {
         for k in 0..2 {
             r[i][k] = c(j.refl[i][k].norm_sqr(), 0.0);
-            t[i][k] = c(factor * j.trans[i][k].norm_sqr(), 0.0);
+            t[i][k] = c(flux_out[i] / flux_in[k] * j.trans[i][k].norm_sqr(), 0.0);
         }
     }
     (r, t)
@@ -484,7 +486,7 @@ pub enum ExitSpec {
 /// Which power formula produced SolveResult.t_power.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum PowerMethod {
-    /// T = Re(kz_exit/kz_entry)·|J|² (isotropic exits; bit-identical legacy).
+    /// T[i][k] = flux_out[i]/flux_in[k]·|J[i][k]|² (isotropic exits).
     JonesFactor,
     /// Flux ratio over exit eigenmodes (anisotropic exits).
     Flux,
@@ -569,11 +571,18 @@ fn superposition_flux(p: &Mat4, b: &[C; 2]) -> f64 {
     0.5 * (ex * hy.conj() - ey * hx.conj()).re
 }
 
+/// z-flux of each forward mode of a half-space at unit amplitude: (p, s) for an
+/// isotropic one.
+fn unit_mode_flux(half: &SLayer) -> [f64; 2] {
+    [
+        superposition_flux(&half.p, &[cone(), czero()]),
+        superposition_flux(&half.p, &[czero(), cone()]),
+    ]
+}
+
 /// Incident flux per canonical input: unit forward mode of the entry basis.
-/// Columns 0 (p) and 1 (s) of entry.p at unit amplitude.
 fn entry_flux(entry: &SLayer) -> Option<[f64; 2]> {
-    let fp = superposition_flux(&entry.p, &[cone(), czero()]);
-    let fs = superposition_flux(&entry.p, &[czero(), cone()]);
+    let [fp, fs] = unit_mode_flux(entry);
     if fp <= 1e-300 || fs <= 1e-300 {
         return None; // grazing/complex incidence: no well-defined incidence
     }
@@ -616,9 +625,12 @@ fn transmitted_power_flux(
 /// Result of one solve.
 pub struct SolveResult {
     pub jones: Jones,
+    /// `trans` is NaN when `power_method` is `Flux`.
     pub jones_circ: Jones,
     pub r_power: Mat2,
     pub t_power: Mat2,
+    /// Re(kz_exit/kz_entry): the s-polarised power factor of an isotropic exit.
+    /// Informational; `t_power` does not use it.
     pub factor: f64,
     pub power_method: PowerMethod,
 }
@@ -642,8 +654,7 @@ pub(crate) fn build_head(geom: &Geometry) -> Option<PointHead> {
     let kx = geom.n_entry.re * sin_in;
 
     let kz_entry = geom.n_entry * c(cos_in, 0.0);
-    // Scalar factor is only meaningful for isotropic exits; for anisotropic
-    // exits it is still computed (harmless) but NOT used — see finish().
+    // Informational only (see SolveResult::factor); power uses mode fluxes.
     // theta_out from Snell, allow complex
     let sin_out = (geom.n_entry / geom.n_exit) * c(sin_in, 0.0);
     let cos_out = (cone() - sin_out * sin_out).sqrt();
@@ -681,21 +692,23 @@ fn finish(
     entry: &SLayer,
     exit_sl: &SLayer,
 ) -> Option<SolveResult> {
-    let jones_circ = jones_to_circular(&jones);
+    let mut jones_circ = jones_to_circular(&jones);
+    let inc = entry_flux(entry)?;
     let (r_power, t_power, power_method) = match exit_spec {
         ExitSpec::Isotropic(_) => {
-            // Legacy path, untouched (G6 bit-identity).
-            let (r, t) = refl_trans_power(&jones, factor);
+            let (r, t) = refl_trans_power(&jones, &inc, &unit_mode_flux(exit_sl));
             (r, t, PowerMethod::JonesFactor)
         }
         ExitSpec::Anisotropic { .. } => {
             // J_trans columns ARE the exit-mode amplitudes, for every method.
             // Using them keeps T consistent with R (roughness included) and
             // as stable as the method that produced them.
-            let inc = entry_flux(entry)?;
             let t = &jones.trans;
             let b = [[t[0][0], t[1][0]], [t[0][1], t[1][1]]];
             let t = transmitted_power_flux(exit_sl, &b, &inc)?;
+            // Those amplitudes carry each eigenvector's arbitrary phase and
+            // norm, so they have no circular (or Mueller) representation.
+            jones_circ.trans = [[c(f64::NAN, f64::NAN); 2]; 2];
             (refl_power_only(&jones), t, PowerMethod::Flux)
         }
     };

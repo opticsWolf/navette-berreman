@@ -280,6 +280,14 @@ class BerremanStack:
 
     # ── solve ───────────────────────────────────────────────────────────────
     def solve(self) -> Dict[str, np.ndarray]:
+        """Solve every (wavelength, angle) point; see the README for the keys.
+
+        With ``exit_eps`` (``power_method == "flux"``) ``J_trans`` holds
+        amplitudes in the exit eigenmode basis, whose phase and norm are
+        arbitrary. ``J_trans_circ`` and ``M_trans`` are therefore NaN, and that
+        does not count in ``n_failed``. ``T`` is unaffected. For an isotropic
+        exit use ``n_exit``, which gives all outputs.
+        """
         thick = np.asarray([l.thickness_nm for l in self.layers], dtype=float)
         eps = self._flatten(lambda l: l.eps)
         # one (rough_type, sigma) per interface: [entry|l0, l0|l1, …, l_{n-1}|exit]
@@ -786,7 +794,8 @@ def chiral_layer(n, kappa, thickness_nm, mu=1.0):
     Parameters ``n``/``mu`` may be real scalars (positive, finite) or
     length-``n_wl`` arrays only via a manual Layer build — this helper is
     non-dispersive; use ``kappa_table`` + Phase-9 Table models for
-    dispersive backgrounds. Warns for ``|κ| ≥ 0.2n`` (natural-media regime;
+    dispersive backgrounds. ``n`` is the refractive index: ``ε = n²/μ``, so the
+    indices are ``n ± κ`` for every ``μ``. Warns for ``|κ| ≥ 0.2n`` (natural-media regime;
     chiral nihility κ → n makes det = n²−κ² singular → NaN/n_failed).
 
     The tensor mapping itself lives in Rust (``berreman::pasteur_tensors``,

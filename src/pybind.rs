@@ -85,7 +85,15 @@ impl PointOut {
             }
         }
         let mr = mueller_from_jones(&s.jones.refl);
-        let mt = mueller_from_jones(&s.jones.trans);
+        // With an anisotropic exit J_trans is in the exit eigenmode basis, which
+        // has no Mueller matrix (jones_circ.trans is NaN for the same reason).
+        // Deliberate, so it does not count as a failed point.
+        let flux = s.power_method == PowerMethod::Flux;
+        let mt = if flux {
+            [[c(f64::NAN, f64::NAN); 4]; 4]
+        } else {
+            mueller_from_jones(&s.jones.trans)
+        };
         let mut m_refl = [[0.0; 4]; 4];
         let mut m_trans = [[0.0; 4]; 4];
         for i in 0..4 {
@@ -103,7 +111,7 @@ impl PointOut {
             t,
             m_refl,
             m_trans,
-            flux: s.power_method == PowerMethod::Flux,
+            flux,
             ok: finite,
         }
     }
