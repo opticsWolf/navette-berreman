@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-or-later
+// SPDX-License-Identifier: MPL-2.0
 //! Phase 11 — POLARIZANCE v2: Brown differential Mueller decomposition.
 //!
 //! Material-level forward model (expansion-only: the Berreman engine is

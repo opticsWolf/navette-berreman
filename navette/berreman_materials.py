@@ -1,4 +1,5 @@
-# SPDX-License-Identifier: LGPL-3.0-or-later
+# -*- coding: utf-8 -*-
+# SPDX-License-Identifier: MPL-2.0
 """navette.berreman_materials — dispersion models over the Rust core (upstream kernels).
 
 NOTE: named ``berreman_materials`` (not ``materials``) because the upstream

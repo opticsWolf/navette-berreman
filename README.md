@@ -419,13 +419,14 @@ polarisation, so a lossless stack gives `R + T = 1` for any exit index and
 
 ## Validation
 
-* `examples/validate.rs` + `ref/ref_pyllama.py` + `ref/diff_check.py`: 5 cases
-  (isotropic, uniaxial, rotated-uniaxial oblique, two-layer, absorbing) × both
-  methods vs a NumPy oracle — worst abs error **6.3e-15**; lossless `R+T = 1`.
-* `test_e2e.py`: extension + wrapper over a wavelength×angle grid vs the oracle —
-  worst **9.4e-15**; `Mueller(I) = I`.
+* `examples/validate.rs` + `ref/diff_check.py` (against the first-principles
+  Maxwell oracle in `tests/_maxwell_oracle.py`): 5 cases (isotropic, uniaxial,
+  rotated-uniaxial oblique, two-layer, absorbing) × both methods — worst abs
+  error **3.4e-14**; lossless `R+T = 1`.
+* `test_e2e.py`: extension + wrapper over a wavelength×angle grid vs the
+  Maxwell oracle — worst **8.3e-14**; `Mueller(I) = I`.
 * `test_full.py`: full magneto-optic path — exact reduction to the simple path,
-  and a gyrotropic case vs the corrected reference at **1.7e-15**.
+  and a gyrotropic case vs the first-principles Maxwell oracle at **1.8e-14**.
 * `test_roughness.py`: Route-1 roughness vs the `smatrix` engine on an identical
   isotropic stack — codes 0–5 × four angles, R and T (s and p), worst
   **1.6e-15**, plus code 5 on a lossy film (**1.4e-15**). Measured with navette 0.13.2.
@@ -440,3 +441,7 @@ polarisation, so a lossless stack gives `R + T = 1` for any exit index and
 * `test_graded.py` (G13b–e): Route-2 σ=0 identity (exact), SM≡TM agreement,
   sublayer convergence (monotone), and Route-1 vs Route-2 cross-check.
   Route 1 reduces to smooth exactly at σ=0 on anisotropic layers.
+
+## License
+
+`navette-berreman` is licensed under the [Mozilla Public License 2.0](LICENSE) (MPL-2.0).

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-or-later
+// SPDX-License-Identifier: MPL-2.0
 //! Complex 4x4 matrix exponential for the EM transfer path.
 //! Method: scale A -> A/2^s so ||.||_1 <= 0.5, direct Taylor sum to order 16,
 //! then square s times. Scaling-and-squaring + Taylor (not Padé) so every

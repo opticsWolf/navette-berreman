@@ -1,4 +1,5 @@
-# SPDX-License-Identifier: LGPL-3.0-or-later
+# -*- coding: utf-8 -*-
+# SPDX-License-Identifier: MPL-2.0
 """Generate ref/ref_out_cholesteric.json: live-B44 circular Bragg reference (G15d).
 
 Fixture (mirrors tests/test_cholesteric.py G15d):

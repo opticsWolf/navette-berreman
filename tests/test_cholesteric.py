@@ -1,4 +1,5 @@
-# SPDX-License-Identifier: LGPL-3.0-or-later
+# -*- coding: utf-8 -*-
+# SPDX-License-Identifier: MPL-2.0
 import json
 import os
 import sys

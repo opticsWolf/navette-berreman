@@ -1,4 +1,5 @@
-# SPDX-License-Identifier: LGPL-3.0-or-later
+# -*- coding: utf-8 -*-
+# SPDX-License-Identifier: MPL-2.0
 """navette.berreman — a clean Python interface to the ``_berreman`` Rust extension.
 
 A thin, self-contained wrapper around the compiled Rust Berreman/Mueller core.

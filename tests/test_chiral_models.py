@@ -1,3 +1,5 @@
+# -*- coding: utf-8 -*-
+# SPDX-License-Identifier: MPL-2.0
 # Gates G16a-e: Condon ORD + DBF beta <-> kappa bridge (plan §10.9,
 # guide CHIRAL_BRIDGE.md). Analytic-only per §10.1 discipline.
 #

@@ -1,4 +1,5 @@
-# SPDX-License-Identifier: LGPL-3.0-or-later
+# -*- coding: utf-8 -*-
+# SPDX-License-Identifier: MPL-2.0
 """Gate G15: chiral media (Phase 10, Pasteur-Tellegen primary).
 
 Task-0 spectrum/handedness pins live in Rust

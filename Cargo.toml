@@ -2,7 +2,7 @@
 name = "navette-berreman"
 version = "0.1.0"
 edition = "2024"
-license = "LGPL-3.0-or-later"
+license = "MPL-2.0"
 # MSRV floor: set by navette 0.13 (1.88), above edition 2024 (1.85) and
 # pyo3/numpy 0.29 (1.83).
 rust-version = "1.88"

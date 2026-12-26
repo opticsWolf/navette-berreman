@@ -1,6 +1,7 @@
-// SPDX-License-Identifier: LGPL-3.0-or-later
-// Validation harness: solves the same canonical stacks as ref/ref_pyllama.py
-// with both methods and prints JSON to stdout for a tolerance diff.
+// SPDX-License-Identifier: MPL-2.0
+// Validation harness: solves the same canonical stacks as
+// tests/_maxwell_oracle.py with both methods and prints JSON to stdout;
+// ref/diff_check.py diffs it against the Maxwell oracle.
 
 use _berreman::berreman::{diag_eps, Tensor3};
 use _berreman::cmatrix::{c, czero, C};

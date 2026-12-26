@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-or-later
+// SPDX-License-Identifier: MPL-2.0
 //! Dispersion kernels for `navette-berreman`, via the upstream `navette`
 //! crate (crates.io, 0.13) — depend, don't port (Phase 9 decision, §9.0).
 //!

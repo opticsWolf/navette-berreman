@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-or-later
+// SPDX-License-Identifier: MPL-2.0
 //! Eigenmode amplitude helpers shared by the anisotropic-exit power path
 //! (Phase 1, `transfer.rs`) and the internal-fields engine (Phase 2).
 //!

@@ -1,4 +1,5 @@
-# SPDX-License-Identifier: LGPL-3.0-or-later
+# -*- coding: utf-8 -*-
+# SPDX-License-Identifier: MPL-2.0
 """Gates G14a-c: materials (needs upstream `navette.materials` for G14a).
 
 G14a: live parity vs upstream evaluate on every MODELS entry x 200-pt grid.

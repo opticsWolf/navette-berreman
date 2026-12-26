@@ -1,4 +1,5 @@
-# SPDX-License-Identifier: LGPL-3.0-or-later
+# -*- coding: utf-8 -*-
+# SPDX-License-Identifier: MPL-2.0
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 # NOTE: G11a needs the live BerreMueller sources (mueller.py + berreman_mueller.py).

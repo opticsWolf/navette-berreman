@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-or-later
+// SPDX-License-Identifier: MPL-2.0
 //! Rust-level parity vs the upstream `navette` crate (crates.io, 0.13).
 //! Python-level companion: tests/test_roughness.py (G5), tests/test_graded.py.
 //!

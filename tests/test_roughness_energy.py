@@ -1,4 +1,5 @@
-# SPDX-License-Identifier: LGPL-3.0-or-later
+# -*- coding: utf-8 -*-
+# SPDX-License-Identifier: MPL-2.0
 """Gate G13a: specular energy for Route-1 roughness (no smatrix needed).
 
 Lossless stack, codes 0-4: R+T <= 1 for every sigma and angle (the deficit is

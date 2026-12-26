@@ -1,4 +1,5 @@
-# SPDX-License-Identifier: LGPL-3.0-or-later
+# -*- coding: utf-8 -*-
+# SPDX-License-Identifier: MPL-2.0
 """Compare against the original Python package, github.com/andrewsalij/BerreMueller.
 
 Set BERREMUELLER_DIR to the checkout's `src` directory, or install the package.

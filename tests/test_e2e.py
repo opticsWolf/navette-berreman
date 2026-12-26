@@ -1,13 +1,14 @@
-# SPDX-License-Identifier: LGPL-3.0-or-later
+# -*- coding: utf-8 -*-
+# SPDX-License-Identifier: MPL-2.0
 import os, sys
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # ref_pyllama.py
-"""End-to-end check of the compiled extension + wrapper against ref_pyllama."""
-import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # tests dir
+"""End-to-end check of the compiled extension + wrapper against the
+first-principles Maxwell oracle (tests/_maxwell_oracle.py)."""
 import numpy as np
 
 
 from navette import berreman as bl
-import ref_pyllama as ref
+import _maxwell_oracle as oracle
 
 # A dispersion-free rotated-uniaxial slab on a glass substrate, swept over a
 # grid of wavelengths and angles, both methods.
@@ -26,23 +27,20 @@ for method in ("scattering", "transfer"):
     res = stack.solve()
     assert res["n_failed"] == 0, f"{method}: {res['n_failed']} failed points"
 
-    m = "TM" if method == "transfer" else "SM"
     for iw, wl in enumerate(wls):
         for ia, ang in enumerate(angles):
-            r = ref.solve(
-                [(eps_layer, 250.0)], n_entry ** 2, n_exit ** 2,
-                wl, np.radians(ang), method=m,
+            r = oracle.reference_solve(
+                [(eps_layer, 250.0)], n_entry, n_exit, wl, np.radians(ang),
             )
             # R / T compared directly
-            for fld_py, fld_ref in (("R", "R"), ("T", "T")):
-                a = res[fld_py][iw, ia]
-                b = r[fld_ref].real
+            for fld in ("R", "T"):
+                a = res[fld][iw, ia]
+                b = r[fld]
                 worst = max(worst, np.max(np.abs(a - b)))
             # Jones up to a global phase
-            for fld_py, fld_ref in (("J_refl", "J_refl"), ("J_trans", "J_trans"),
-                                    ("J_refl_circ", "J_refl_c")):
-                a = res[fld_py][iw, ia].flatten()
-                b = r[fld_ref].flatten()
+            for fld in ("J_refl", "J_trans", "J_refl_circ"):
+                a = res[fld][iw, ia].flatten()
+                b = r[fld].flatten()
                 k = int(np.argmax(np.abs(b)))
                 ph = (b[k] / a[k]); ph /= abs(ph)
                 worst = max(worst, np.max(np.abs(a * ph - b)))

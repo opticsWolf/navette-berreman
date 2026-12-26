@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-or-later
+// SPDX-License-Identifier: MPL-2.0
 //! Real 3x3 rotations applied to complex 3x3 tensors: R·ε·Rᵀ.
 //! Port of pyllama `rot_mat` / `dielectric_tensor` euler+quaternion helpers.
 //!

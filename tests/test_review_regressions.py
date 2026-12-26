@@ -1,10 +1,13 @@
-# SPDX-License-Identifier: LGPL-3.0-or-later
+# -*- coding: utf-8 -*-
+# SPDX-License-Identifier: MPL-2.0
 """Regression tests for the CODE_REVIEW.md findings (H1-H7, M1-M4, M6, M7).
 
 Every expected value is derived here from first principles (Maxwell's
 equations, conservation laws, an explicit matrix product) and never from the
 solver's own formulas. No external checkout is needed.
 """
+import os
+import sys
 import warnings
 
 import numpy as np
@@ -12,65 +15,9 @@ import pytest
 
 from navette import berreman as bl
 
-I3 = np.eye(3, dtype=complex)
-Z3 = np.zeros((3, 3), dtype=complex)
-
-
-# -- independent helpers ------------------------------------------------------
-
-def expm(a):
-    """Scaling-and-squaring Taylor exponential (small matrices only)."""
-    a = np.asarray(a, dtype=complex)
-    s = max(0, int(np.ceil(np.log2(max(np.abs(a).sum(axis=1).max(), 1e-16)))) + 4)
-    x = a / 2.0**s
-    out = term = np.eye(a.shape[0], dtype=complex)
-    for k in range(1, 20):
-        term = term @ x / k
-        out = out + term
-    for _ in range(s):
-        out = out @ out
-    return out
-
-
-def maxwell_delta(eps, rho, rhop, mu, kx):
-    """d(psi)/d(i k0 z) = Delta psi, psi = (Ex, Hy, Ey, -Hx), from
-
-        curl E = i k0 B,  curl H = -i k0 D,  D = eps E + rho H,  B = rhop E + mu H
-
-    by solving the two longitudinal equations (Dz = -kx Hy, Bz = kx Ey)
-    numerically for each unit tangential field, instead of expanding them."""
-    out = np.zeros((4, 4), complex)
-    lhs = np.array([[eps[2, 2], rho[2, 2]], [rhop[2, 2], mu[2, 2]]])
-    for col in range(4):
-        psi = np.zeros(4, complex)
-        psi[col] = 1.0
-        e = np.array([psi[0], psi[2], 0.0], complex)
-        h = np.array([-psi[3], psi[1], 0.0], complex)
-        e[2], h[2] = np.linalg.solve(lhs, [
-            -kx * h[1] - eps[2] @ e - rho[2] @ h,
-            kx * e[1] - rhop[2] @ e - mu[2] @ h,
-        ])
-        d, b = eps @ e + rho @ h, rhop @ e + mu @ h
-        out[:, col] = [b[1] + kx * e[2], d[0], -b[0], d[1] - kx * h[2]]
-    return out
-
-
-def half_space(n, kx):
-    """Columns: p-forward, s-forward, p-backward, s-backward."""
-    cos = np.sqrt(1 - (kx / n) ** 2 + 0j)
-    return np.array([[cos, 0, cos, 0], [n, 0, -n, 0],
-                     [0, 1, 0, 1], [0, n * cos, 0, -n * cos]], complex)
-
-
-def reference_jones(layers, wl, kx, n_in, n_out):
-    """(J_refl, J_trans) for [(eps, rho, rhop, mu, d), ...] via expm(Delta)."""
-    k0 = 2 * np.pi / wl
-    m = half_space(n_in, kx)
-    for eps, rho, rhop, mu, d in layers:
-        m = expm(1j * k0 * d * maxwell_delta(eps, rho, rhop, mu, kx)) @ m
-    m = np.linalg.solve(half_space(n_out, kx), m)
-    refl = -np.linalg.solve(m[2:, 2:], m[2:, :2])
-    return refl, m[:2, :2] + m[:2, 2:] @ refl
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # tests dir
+from _maxwell_oracle import (I3, Z3, expm, maxwell_delta, half_space,  # noqa: E402,F401
+                             reference_jones)
 
 
 def rand_rot(rng):
