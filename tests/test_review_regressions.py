@@ -495,3 +495,47 @@ def test_m4_chiral_layer_indices_are_n_plus_minus_kappa(mu):
 def test_m4_singular_point_is_kappa_equal_n():
     lay = bl.chiral_layer(1.5, 1.5, 400.0, mu=2.0)
     assert abs(lay.eps[2, 2] * lay.mu[2, 2] - lay.rho[2, 2] * lay.rhop[2, 2]) < 1e-14
+
+
+# -- F7 / L3: Urbach energy validation ----------------------------------------
+
+_URBACH_SPECS = {
+    "CauchyUrbach": dict(A=1.5, B=0.01, C=0.0, alpha0=1e3, lambda_g=400.0),
+    "SellmeierUrbach": dict(B1=1.4, C1=0.01, B2=0.6, C2=0.02, B3=0.0, C3=0.0,
+                            alpha0=1e3, lambda_g=400.0),
+    "CodyLorentz": dict(Eg=1.64, Et=1.8, osc=[[3.4, 60.0, 2.4, 1.0]]),
+}
+
+
+@pytest.mark.parametrize("model", _URBACH_SPECS)
+def test_f7_urbach_rejects_negative_or_nan_eu(model):
+    from navette import berreman_materials as mm
+
+    wl = np.array([900.0, 1200.0])
+
+    def eval_eu(eu):
+        return mm.evaluate({"model": model, "params": dict(_URBACH_SPECS[model], Eu=eu)}, wl)
+
+    for bad in (-0.1, -0.0, float("-inf"), float("nan")):
+        with pytest.raises(ValueError, match="Eu must be >= 0"):
+            eval_eu(bad)
+
+    zero = eval_eu(0.0)
+    assert np.isfinite(zero).all()
+    assert np.all(zero.imag == 0.0)
+
+    pos = eval_eu(0.05)
+    assert pos[0].imag > pos[1].imag > 0.0
+
+
+@pytest.mark.parametrize("bad", (0.0, -0.0, -0.1, float("nan")))
+def test_l3_ubf_rejects_non_positive_or_nan_eu(bad):
+    from navette import berreman_materials as mm
+
+    spec = {
+        "model": "UBF",
+        "params": {"osc": [{"Eg": 2.0, "Ec": 5.0, "Eu": bad, "A": 50.0,
+                            "Gamma": 1.0, "gamma": 1.0}]},
+    }
+    with pytest.raises(ValueError, match="Eu must be > 0"):
+        mm.evaluate(spec, np.array([500.0]))

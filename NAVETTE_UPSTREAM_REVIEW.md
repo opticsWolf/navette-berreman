@@ -141,25 +141,34 @@ does, or interpolate `k` on its own grid.
 
 ## F6 — `UBF` with `Eu = 0` raises `ZeroDivisionError` (low)
 
-**Submitted:** https://github.com/opticsWolf/Navette/pull/17 (2026-12-25).
+**FIXED in 0.13.2:** https://github.com/opticsWolf/Navette/pull/17 (2026-12-25).
 
-`_ubf_array` in `materials/__init__.py` computes `1.0 / eu` before the
-`eu <= 0` check, so `Eu = 0` misses the intended `ValueError`. Present in 0.13.1;
-the Rust evaluator checks first. No wrong numbers.
+`_ubf_array` in `materials/__init__.py` computed `1.0 / eu` before the
+`eu <= 0` check, so `Eu = 0` missed the intended `ValueError`. Present in 0.13.1;
+the Rust evaluator checked first. No wrong numbers.
 
 ## F7 — Urbach models accept a negative `Eu` (medium)
 
-**Submitted:** https://github.com/opticsWolf/Navette/pull/18 (2026-12-25).
+**FIXED in 0.13.2:** https://github.com/opticsWolf/Navette/pull/18 (2026-12-25).
 
-`CauchyUrbach`, `SellmeierUrbach` and `CodyLorentz` return a tail that grows
+`CauchyUrbach`, `SellmeierUrbach` and `CodyLorentz` returned a tail that grew
 exponentially below the gap when `Eu < 0`, with no error. In 0.13.1, `CauchyUrbach`
-with `Eu = -0.1` and a 400 nm gap gives k = 2156 at 900 nm. The PR raises
+with `Eu = -0.1` and a 400 nm gap gave k = 2156 at 900 nm. Upstream 0.13.2 raises
 `ValueError`; `Eu = 0` still means no tail.
 
-**Still open here.** `src/materials.rs` calls the same navette functions, so this
-solver has the problem too. Upgrading to a release with the PR fixes only
-`CodyLorentz`. `cauchy_urbach_nk` and `sellmeier_urbach_nk` return no `Result`, so
-our wrappers must also call `navette::materials::common::urbach_energy_check`.
+**Closed here as well (2026-12-26).** Upgraded to `navette` 0.13.2 (which fixes
+`cody_lorentz_nk` directly), and updated `src/materials.rs` so
+`cauchy_urbach_nk` and `sellmeier_urbach_nk` call
+`navette::materials::common::urbach_energy_check(eu)?` and return
+`Result<Vec<C>, String>` (mapped to `ValueError` in `src/pybind.rs`). This also
+pre-matches upstream's deferred breaking change B1 for `navette` 0.14.
+
+> **Follow-up for `navette` 0.14:** re-check our implementation in
+> `navette_berreman` (especially `src/materials.rs`, `src/pybind.rs`, and
+> `tests/navette_parity.rs`) against upstream changes in `navette` 0.14 —
+> including deferred breaking change B1 (switching `cauchy_urbach_nk` /
+> `sellmeier_urbach_nk` to return `Result` directly and dropping the separate
+> `urbach_energy_check` calls).
 
 ## Reproducibility
 
@@ -178,3 +187,7 @@ our wrappers must also call `navette::materials::common::urbach_energy_check`.
   been checked upstream, so an earlier "no open finding" entry was wrong.
 - 2026-12-25: F7 added (PR #18). Not fixed here yet; two of the three models
   need a change in `src/materials.rs` as well as the upgrade.
+- 2026-12-26: F6 and F7 are fixed in navette 0.13.2 (PRs #17 and #18). Upgraded
+  `navette` to 0.13.2 and guarded `cauchy_urbach_nk`/`sellmeier_urbach_nk` with
+  `urbach_energy_check`; regression tests added in `src/materials.rs` and
+  `tests/test_review_regressions.py`.

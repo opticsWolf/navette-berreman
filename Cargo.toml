@@ -17,7 +17,7 @@ num-complex = "0.4"
 # parity surface. Phase 9 decision: depend, don't port — all kernels incl. the
 # KK trio come from here; tensor assembly is ours (src/materials.rs).
 # ndarray must match the version in navette's public API.
-navette = "0.13.1"
+navette = "0.13.2"
 ndarray = "0.16"
 
 [dependencies.pyo3]

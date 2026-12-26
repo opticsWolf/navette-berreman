@@ -547,7 +547,9 @@ solver. They pass after the fixes.
 
 ### Upstream navette 0.13
 
-Upgraded from 0.7.7 to 0.13.1 on 2026-12-25.
+Upgraded from 0.7.7 to 0.13.1 on 2026-12-25, and to 0.13.2 on 2026-12-26
+(F6/F7 fixed upstream; `cauchy_urbach_nk` and `sellmeier_urbach_nk` now call
+`urbach_energy_check` in `src/materials.rs` and return `Result`).
 
 - Roughness codes 0-5 agree on R and T to 1.6e-15 on lossless films, and code 5
   to 1.4e-15 on lossy ones.
@@ -567,3 +569,10 @@ Upgraded from 0.7.7 to 0.13.1 on 2026-12-25.
 M8, L1, L2 and L4 to L8, the refactors, and the CI and test-hygiene items in
 section 7. The M3 grid problem was also in navette and is fixed in
 0.13.1 (`NAVETTE_UPSTREAM_REVIEW.md`, F5).
+
+- **Upstream `navette` 0.14 check:** when upgrading to `navette` 0.14, re-check
+  our implementation in `navette_berreman` (in particular `src/materials.rs`,
+  `src/pybind.rs`, and parity pins) against upstream breaking changes — notably
+  deferred change B1 (returning `Result` directly from `cauchy_urbach_nk` and
+  `sellmeier_urbach_nk`, which allows dropping the manual `urbach_energy_check`
+  calls).

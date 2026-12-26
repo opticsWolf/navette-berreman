@@ -1014,11 +1014,10 @@ pub fn materials_cauchy_urbach(
     alpha0: f64,
     eu: f64,
     lambda_g: f64,
-) -> Py<PyArray<Complex64, numpy::Ix1>> {
-    cx1(
-        py,
-        materials::cauchy_urbach_nk(wl.as_slice().unwrap_or(&[]), a, b, c, alpha0, eu, lambda_g),
-    )
+) -> PyResult<Py<PyArray<Complex64, numpy::Ix1>>> {
+    materials::cauchy_urbach_nk(wl.as_slice().unwrap_or(&[]), a, b, c, alpha0, eu, lambda_g)
+        .map(|v| cx1(py, v))
+        .map_err(map_err)
 }
 
 #[pyfunction]
@@ -1055,18 +1054,17 @@ pub fn materials_sellmeier_urbach(
     alpha0: f64,
     eu: f64,
     lambda_g: f64,
-) -> Py<PyArray<Complex64, numpy::Ix1>> {
-    cx1(
-        py,
-        materials::sellmeier_urbach_nk(
-            wl.as_slice().unwrap_or(&[]),
-            [b1, b2, b3],
-            [c1, c2, c3],
-            alpha0,
-            eu,
-            lambda_g,
-        ),
+) -> PyResult<Py<PyArray<Complex64, numpy::Ix1>>> {
+    materials::sellmeier_urbach_nk(
+        wl.as_slice().unwrap_or(&[]),
+        [b1, b2, b3],
+        [c1, c2, c3],
+        alpha0,
+        eu,
+        lambda_g,
     )
+    .map(|v| cx1(py, v))
+    .map_err(map_err)
 }
 
 #[pyfunction]

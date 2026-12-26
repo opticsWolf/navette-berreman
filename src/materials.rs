@@ -9,9 +9,16 @@
 //! G14a). The quirks are upstream's to keep; see §9.2 for the catalog and
 //! `tests/navette_parity.rs` for the executable pins.
 //!
-//! Two deliberate deltas from upstream, both validated here not assumed:
-//!  * `table_nk` validates instead of panicking (upstream's Rust kernel panics on
-//!    grid length/mismatch) — core never panics; errors become `Err`.
+//! Deliberate deltas from upstream, validated here not assumed:
+//!  * `table_nk` validates grid length/mismatch before delegating — core never
+//!    panics; errors become `Err`.
+//!  * `cauchy_urbach_nk` and `sellmeier_urbach_nk` call upstream's
+//!    `urbach_energy_check(eu)` and return `Result<Vec<C>, String>` (upstream
+//!    0.13.x keeps those two Rust functions infallible and defers `Result` to
+//!    its next breaking release, B1; our adapter already exposes the fallible
+//!    shape — TODO(navette 0.14): check our implementation against upstream
+//!    0.14 changes and drop the separate `urbach_energy_check` calls once
+//!    upstream returns `Result` directly).
 //!  * Oscillator matrices ride as flat `&[f64]` + width (row-major
 //!    `(N, width)`) instead of `ArrayView2`, so callers never need ndarray.
 //!
@@ -122,9 +129,15 @@ pub fn cauchy_urbach_nk(
     alpha0: f64,
     eu: f64,
     lambda_g: f64,
-) -> Vec<C> {
-    navette::materials::cauchy::cauchy_urbach_nk(v1(wl), a, b, c, alpha0, eu, lambda_g)
-        .to_vec()
+) -> Result<Vec<C>, String> {
+    // TODO(navette 0.14): check against upstream 0.14 (deferred breaking change
+    // B1 plans to return Result from cauchy_urbach_nk directly; drop this
+    // separate check and map the Result once upstream changes).
+    navette::materials::common::urbach_energy_check(eu)?;
+    Ok(
+        navette::materials::cauchy::cauchy_urbach_nk(v1(wl), a, b, c, alpha0, eu, lambda_g)
+            .to_vec(),
+    )
 }
 
 pub fn sellmeier_nk(wl: &[f64], b: [f64; 3], c: [f64; 3]) -> Vec<C> {
@@ -139,11 +152,15 @@ pub fn sellmeier_urbach_nk(
     alpha0: f64,
     eu: f64,
     lambda_g: f64,
-) -> Vec<C> {
-    navette::materials::sellmeier::sellmeier_urbach_nk(
+) -> Result<Vec<C>, String> {
+    // TODO(navette 0.14): check against upstream 0.14 (deferred breaking change
+    // B1 plans to return Result from sellmeier_urbach_nk directly; drop this
+    // separate check and map the Result once upstream changes).
+    navette::materials::common::urbach_energy_check(eu)?;
+    Ok(navette::materials::sellmeier::sellmeier_urbach_nk(
         v1(wl), b[0], c[0], b[1], c[1], b[2], c[2], alpha0, eu, lambda_g,
     )
-    .to_vec()
+    .to_vec())
 }
 
 pub fn lorentz_nk(wl: &[f64], osc_flat: &[f64], eps_inf: f64) -> Result<Vec<C>, String> {
@@ -298,6 +315,42 @@ mod tests {
         }
         for (got, want) in ema_bruggeman(&b, &a, 1.0, 100, 1e-9).iter().zip(eps_of_n(&b)) {
             assert!((got - want).norm() == 0.0);
+        }
+    }
+
+    #[test]
+    fn urbach_energy_validated() {
+        let wl = [900.0, 1200.0];
+        let b = [1.4, 0.6, 0.0];
+        let c = [0.01, 0.02, 0.0];
+        let cl_osc = [3.4, 60.0, 2.4, 1.0];
+
+        for bad in [-0.1, -0.0, f64::NEG_INFINITY, f64::NAN] {
+            let e1 = cauchy_urbach_nk(&wl, 1.5, 0.01, 0.0, 1e3, bad, 400.0).unwrap_err();
+            let e2 = sellmeier_urbach_nk(&wl, b, c, 1e3, bad, 400.0).unwrap_err();
+            let e3 = cody_lorentz_nk(&wl, 1.64, 1.8, bad, &cl_osc, 1.0).unwrap_err();
+            for (name, msg) in [("CauchyUrbach", e1), ("SellmeierUrbach", e2), ("CodyLorentz", e3)]
+            {
+                assert!(msg.contains("Eu must be >= 0"), "{name}({bad}): {msg}");
+            }
+        }
+
+        // Eu = 0.0 means no Urbach tail (and must not crash CodyLorentz).
+        for (name, nk) in [
+            ("CauchyUrbach", cauchy_urbach_nk(&wl, 1.5, 0.01, 0.0, 1e3, 0.0, 400.0).unwrap()),
+            ("SellmeierUrbach", sellmeier_urbach_nk(&wl, b, c, 1e3, 0.0, 400.0).unwrap()),
+            ("CodyLorentz", cody_lorentz_nk(&wl, 1.64, 1.8, 0.0, &cl_osc, 1.0).unwrap()),
+        ] {
+            assert!(nk.iter().all(|z| z.is_finite() && z.im == 0.0), "{name}: {nk:?}");
+        }
+
+        // Positive Eu produces a tail that decays below the gap (900 nm -> 1200 nm).
+        for (name, nk) in [
+            ("CauchyUrbach", cauchy_urbach_nk(&wl, 1.5, 0.01, 0.0, 1e3, 0.05, 400.0).unwrap()),
+            ("SellmeierUrbach", sellmeier_urbach_nk(&wl, b, c, 1e3, 0.05, 400.0).unwrap()),
+            ("CodyLorentz", cody_lorentz_nk(&wl, 1.64, 1.8, 0.05, &cl_osc, 1.0).unwrap()),
+        ] {
+            assert!(nk[0].im > nk[1].im && nk[1].im > 0.0, "{name}: {nk:?}");
         }
     }
 }

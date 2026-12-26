@@ -171,9 +171,9 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
 name = "navette"
-version = "0.13.1"
+version = "0.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c90ace500e14d77ccc6f668ba8a07b4c4aab92d92bf634023370031cfead5efc"
+checksum = "3aefa67f322b2658a3836837931b1c9e14f413fc7e91045659e6e1feb953f27f"
 dependencies = [
  "ahash",
  "bytemuck",
